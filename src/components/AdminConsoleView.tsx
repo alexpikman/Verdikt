@@ -27,6 +27,7 @@ interface AdminConsoleViewProps {
   onWeightsChange: (value: ScoringWeights) => void;
   onSaveSettings: () => Promise<void>;
   savingSettings: boolean;
+  categoriesOnly?: boolean;
 }
 
 const COLOR_SWATCHES = [
@@ -64,6 +65,7 @@ export function AdminConsoleView({
   onWeightsChange,
   onSaveSettings,
   savingSettings,
+  categoriesOnly = false,
 }: AdminConsoleViewProps) {
   const [filterCat, setFilterCat] = useState<string>('all');
   const [error, setError] = useState<string | null>(null);
@@ -164,8 +166,20 @@ export function AdminConsoleView({
   };
 
   const handleDeleteCategory = async (id: string) => {
-    await fetch(`/api/admin/categories/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    const response = await fetch(`/api/admin/categories/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    const data = (await response.json().catch(() => ({}))) as { error?: string };
+    if (!response.ok) { setError(data.error ?? 'Не удалось удалить категорию'); return; }
     await onRefreshRegistry();
+  };
+  const handleToggleCategory = async (id: string, enabled: boolean) => {
+    setSaving(true); setError(null);
+    try {
+      const response = await fetch(`/api/admin/categories/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }) });
+      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(data.error ?? 'Не удалось изменить видимость категории');
+      await onRefreshRegistry();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Ошибка изменения видимости'); }
+    finally { setSaving(false); }
   };
 
   const visibleSources =
@@ -210,8 +224,7 @@ export function AdminConsoleView({
 
       {/* Categories & New Source Forms */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Add Source Form */}
-        <section className="lg:col-span-7 bg-white dark:bg-[#121821] border border-[#E3E7EE] dark:border-[#222C3A] rounded-xl p-5 space-y-4">
+        {!categoriesOnly && <section className="lg:col-span-7 bg-white dark:bg-[#121821] border border-[#E3E7EE] dark:border-[#222C3A] rounded-xl p-5 space-y-4">
           <h2 className="text-base font-bold text-[#111827] dark:text-[#E8EDF3]">
             Добавить площадку или отзовик
           </h2>
@@ -318,10 +331,10 @@ export function AdminConsoleView({
               </button>
             </div>
           </form>
-        </section>
+        </section>}
 
         {/* Add Category (Vertical) Form */}
-        <section className="lg:col-span-5 bg-white dark:bg-[#121821] border border-[#E3E7EE] dark:border-[#222C3A] rounded-xl p-5 space-y-4">
+        <section className={categoriesOnly ? 'lg:col-span-12 bg-white dark:bg-[#121821] border border-[#E3E7EE] dark:border-[#222C3A] rounded-xl p-5 space-y-4' : 'lg:col-span-5 bg-white dark:bg-[#121821] border border-[#E3E7EE] dark:border-[#222C3A] rounded-xl p-5 space-y-4'}>
           <h2 className="text-base font-bold text-[#111827] dark:text-[#E8EDF3]">
             Тематики (вертикали поиска)
           </h2>
@@ -374,36 +387,27 @@ export function AdminConsoleView({
             </div>
           </form>
 
-          <div className="pt-2 border-t border-[#E3E7EE] dark:border-[#222C3A] divide-y divide-[#E3E7EE] dark:divide-[#222C3A] max-h-56 overflow-y-auto">
+          <div className="pt-2 border-t border-[#E3E7EE] dark:border-[#222C3A] divide-y divide-[#E3E7EE] dark:divide-[#222C3A] max-h-96 overflow-y-auto">
             {categories.map((cat) => (
-              <div key={cat.id} className="py-2 flex items-center justify-between gap-2 text-xs">
+              <div key={cat.id} className="py-3 flex items-center justify-between gap-3 text-xs">
                 <div className="min-w-0">
-                  <div className="font-semibold text-[#111827] dark:text-[#E8EDF3]">
-                    {cat.name}{' '}
-                    <span className="font-mono-num text-[11px] font-normal text-[#5B6472] dark:text-[#8A96A8]">
-                      ({cat.id})
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-[#5B6472] dark:text-[#8A96A8] truncate">
-                    {cat.description}
-                  </div>
+                  <div className="font-semibold text-[#111827] dark:text-[#E8EDF3]">{cat.name} <span className="font-mono-num text-[11px] font-normal text-[#5B6472] dark:text-[#8A96A8]">({cat.id})</span></div>
+                  <div className="text-[11px] text-[#5B6472] dark:text-[#8A96A8] truncate">{cat.description}</div>
+                  <div className={`mt-1 text-[10px] font-semibold ${cat.enabled ? 'text-emerald-600' : 'text-slate-400'}`}>{cat.enabled ? 'Показывается на главной' : 'Скрыта с главной'}</div>
                 </div>
-                {!cat.is_default && (
-                  <button
-                    type="button"
-                    onClick={() => void handleDeleteCategory(cat.id)}
-                    aria-label={`Удалить категорию ${cat.name}`}
-                    className="p-1.5 text-[#5B6472] hover:text-[#DC2626] transition-colors shrink-0"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
+                <div className="flex items-center gap-2 shrink-0">
+                  <button type="button" role="switch" aria-checked={cat.enabled} disabled={saving} onClick={() => void handleToggleCategory(cat.id, !cat.enabled)} className={`relative w-10 h-6 rounded-full transition-colors disabled:opacity-50 ${cat.enabled ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'}`} aria-label={`${cat.enabled ? 'Скрыть' : 'Показать'} категорию ${cat.name}`}>
+                    <span className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-transform ${cat.enabled ? 'translate-x-5' : 'translate-x-1'}`} />
                   </button>
-                )}
+                  {!cat.is_default && <button type="button" onClick={() => void handleDeleteCategory(cat.id)} aria-label={`Удалить категорию ${cat.name}`} className="p-1.5 text-[#5B6472] hover:text-[#DC2626] transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>}
+                </div>
               </div>
             ))}
           </div>
         </section>
       </div>
 
+      {!categoriesOnly && <>
       {/* Sources Table */}
       <section className="bg-white dark:bg-[#121821] border border-[#E3E7EE] dark:border-[#222C3A] rounded-xl overflow-hidden">
         <div className="px-5 py-3.5 border-b border-[#E3E7EE] dark:border-[#222C3A] flex flex-wrap items-center justify-between gap-3">
@@ -630,5 +634,6 @@ export function AdminConsoleView({
         </div>
       </section>
     </div>
+      </>}
   );
 }
