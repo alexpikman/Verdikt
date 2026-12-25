@@ -145,14 +145,16 @@ db.exec(`
     ON sources_registry (category_id, enabled);
 `);
 
-function ensureColumn(table: string, column: string, definition: string) {
+function ensureColumn(table: string, column: string, definition: string): boolean {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
-  if (!columns.some((col) => col.name === column)) {
-    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
-  }
+  if (columns.some((col) => col.name === column)) return false;
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  return true;
 }
 
 // Migrations for existing DBs
+const categoryVisibilityAdded = ensureColumn('categories', 'enabled', 'INTEGER NOT NULL DEFAULT 1');
+if (categoryVisibilityAdded) db.prepare(`UPDATE categories SET enabled = CASE WHEN id = 'products' THEN 1 ELSE 0 END`).run();
 ensureColumn('search_runs', 'category_id', "TEXT NOT NULL DEFAULT 'products'");
 ensureColumn('search_runs', 'verdict_json', 'TEXT');
 ensureColumn('search_runs', 'reviews_json', "TEXT NOT NULL DEFAULT '[]'");
@@ -174,8 +176,8 @@ export function seedDefaultRegistryIfEmpty() {
   const catCount = (db.prepare(`SELECT COUNT(*) AS cnt FROM categories`).get() as { cnt: number }).cnt;
   if (catCount === 0) {
     const insCat = db.prepare(
-      `INSERT INTO categories (id, name, description, accent_color, sort_order, is_default)
-       VALUES (@id, @name, @description, @accent_color, @sort_order, @is_default)`,
+      `INSERT INTO categories (id, name, description, accent_color, sort_order, is_default, enabled)
+       VALUES (@id, @name, @description, @accent_color, @sort_order, @is_default, @enabled)`,
     );
     const defaultCategories: CategoryRecord[] = [
       {
@@ -185,6 +187,7 @@ export function seedDefaultRegistryIfEmpty() {
         accent_color: '#005BFF',
         sort_order: 1,
         is_default: true,
+        enabled: true,
       },
       {
         id: 'services',
@@ -193,6 +196,7 @@ export function seedDefaultRegistryIfEmpty() {
         accent_color: '#7C3AED',
         sort_order: 2,
         is_default: false,
+        enabled: false,
       },
       {
         id: 'real_estate',
@@ -201,6 +205,7 @@ export function seedDefaultRegistryIfEmpty() {
         accent_color: '#0F766E',
         sort_order: 3,
         is_default: false,
+        enabled: false,
       },
       {
         id: 'jobs',
@@ -209,6 +214,7 @@ export function seedDefaultRegistryIfEmpty() {
         accent_color: '#EA580C',
         sort_order: 4,
         is_default: false,
+        enabled: false,
       },
       {
         id: 'furniture',
@@ -217,6 +223,7 @@ export function seedDefaultRegistryIfEmpty() {
         accent_color: '#B45309',
         sort_order: 5,
         is_default: false,
+        enabled: false,
       },
       {
         id: 'restaurants',
@@ -225,6 +232,7 @@ export function seedDefaultRegistryIfEmpty() {
         accent_color: '#E11D48',
         sort_order: 6,
         is_default: false,
+        enabled: false,
       },
     ];
     const tx = db.transaction(() => {
@@ -307,9 +315,9 @@ export function purgeLegacyMockData(): number {
 }
 
 // --- Categories CRUD ---
-export function listCategories(): CategoryRecord[] {
+export function listCategories(includeDisabled = false): CategoryRecord[] {
   const rows = db
-    .prepare(`SELECT * FROM categories ORDER BY sort_order ASC, name ASC`)
+    .prepare(`SELECT * FROM categories ${includeDisabled ? '' : 'WHERE enabled = 1'} ORDER BY sort_order ASC, name ASC`)
     .all() as Array<Record<string, unknown>>;
   return rows.map((r) => ({
     id: String(r.id),
@@ -318,6 +326,7 @@ export function listCategories(): CategoryRecord[] {
     accent_color: String(r.accent_color ?? '#005BFF'),
     sort_order: Number(r.sort_order ?? 10),
     is_default: Boolean(r.is_default),
+    enabled: Boolean(r.enabled),
   }));
 }
 
@@ -330,8 +339,8 @@ export function createCategory(input: {
   const maxSort = (db.prepare(`SELECT COALESCE(MAX(sort_order), 0) AS m FROM categories`).get() as { m: number }).m;
   const sortOrder = maxSort + 1;
   db.prepare(
-    `INSERT INTO categories (id, name, description, accent_color, sort_order, is_default)
-     VALUES (?, ?, ?, ?, ?, 0)`,
+    `INSERT INTO categories (id, name, description, accent_color, sort_order, is_default, enabled)
+     VALUES (?, ?, ?, ?, ?, 0, 0)`,
   ).run(input.id, input.name, input.description ?? '', input.accent_color ?? '#005BFF', sortOrder);
   return {
     id: input.id,
@@ -340,7 +349,14 @@ export function createCategory(input: {
     accent_color: input.accent_color ?? '#005BFF',
     sort_order: sortOrder,
     is_default: false,
+    enabled: false,
   };
+}
+
+export function updateCategoryVisibility(id: string, enabled: boolean): CategoryRecord | null {
+  const info = db.prepare(`UPDATE categories SET enabled = ? WHERE id = ?`).run(enabled ? 1 : 0, id);
+  if (info.changes === 0) return null;
+  return listCategories(true).find((category) => category.id === id) ?? null;
 }
 
 export function deleteCategory(id: string): boolean {
