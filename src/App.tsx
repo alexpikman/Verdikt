@@ -373,9 +373,7 @@ export default function App() {
                 }}
                 className={`py-5 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                   activeTab === tab
-                    ? tab === 'admin'
-                      ? 'border-[#0F172A] dark:border-[#93C5FD] text-[#111827] dark:text-[#E8EDF3]'
-                      : 'border-[#005BFF] dark:border-[#60A5FA] text-[#111827] dark:text-[#E8EDF3]'
+                    ? 'border-[#005BFF] dark:border-[#60A5FA] text-[#111827] dark:text-[#E8EDF3]'
                     : 'border-transparent text-[#5B6472] dark:text-[#8A96A8] hover:text-[#111827] dark:hover:text-[#E8EDF3]'
                 }`}
               >
