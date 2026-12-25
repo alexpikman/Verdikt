@@ -288,7 +288,7 @@ jobs:
           export PATH="/root/.bun/bin:/usr/local/bin:/usr/bin:$PATH"
 
           echo "Marking the deployment checkout as a trusted Git directory..."
-          git config --global --get-all safe.directory | grep -Fxq /srv/verdikt \\
+          git config --global --get-all safe.directory | grep -Fxq /srv/verdikt \
             || git config --global --add safe.directory /srv/verdikt
 
           echo "Fetching latest main..."
