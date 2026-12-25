@@ -17,7 +17,15 @@ export default function AdminApp() {
   const [section, setSection] = useState<AdminSection>('settings');
   const [categories, setCategories] = useState<CategoryRecord[]>([]);
   const [sources, setSources] = useState<SourceRecord[]>([]);
-  const [adapterStatuses] = useState<AdapterStatus[]>([]);
+  const [adapterStatuses] = useState<AdapterStatus[]>(() => {
+    try {
+      const stored = window.localStorage.getItem('verdikt_last_adapter_statuses');
+      const parsed = stored ? JSON.parse(stored) : [];
+      return Array.isArray(parsed) ? parsed as AdapterStatus[] : [];
+    } catch {
+      return [];
+    }
+  });
   const [settings, setSettings] = useState<SearchSettings>(() => readSearchSettings());
 
   const updateSettings = (patch: Partial<SearchSettings>) => {
