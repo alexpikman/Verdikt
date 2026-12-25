@@ -3,6 +3,7 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { z } from 'zod';
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { createServer as createViteServer } from 'vite';
 import type {
   AdapterStatus,
@@ -40,6 +41,106 @@ const app = express();
 const PORT = Number(process.env.PORT ?? 3000);
 
 app.use(express.json({ limit: '512kb' }));
+
+// Admin authentication: credentials stay in server environment, never in the client bundle or repository.
+const ADMIN_COOKIE = 'verdikt_admin';
+const ADMIN_SESSION_TTL_SECONDS = 8 * 60 * 60;
+const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'admin';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+const ADMIN_SESSION_SECRET = process.env.ADMIN_SESSION_SECRET || ADMIN_PASSWORD || randomBytes(32).toString('hex');
+const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+function constantTimeEqual(left: string, right: string): boolean {
+  const a = Buffer.from(left);
+  const b = Buffer.from(right);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function getCookie(req: express.Request, name: string): string | undefined {
+  const prefix = name + '=';
+  return req.headers.cookie?.split(';').map((part) => part.trim()).find((part) => part.startsWith(prefix))?.slice(prefix.length);
+}
+
+function createAdminToken(username: string): string {
+  const payload = Buffer.from(JSON.stringify({
+    username,
+    expiresAt: Math.floor(Date.now() / 1000) + ADMIN_SESSION_TTL_SECONDS,
+  })).toString('base64url');
+  const signature = createHmac('sha256', ADMIN_SESSION_SECRET).update(payload).digest('base64url');
+  return payload + '.' + signature;
+}
+
+function isAdminRequest(req: express.Request): boolean {
+  const token = getCookie(req, ADMIN_COOKIE);
+  if (!token) return false;
+  const [payload, signature, extra] = token.split('.');
+  if (!payload || !signature || extra) return false;
+  const expected = createHmac('sha256', ADMIN_SESSION_SECRET).update(payload).digest('base64url');
+  if (!constantTimeEqual(signature, expected)) return false;
+  try {
+    const session = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { username?: string; expiresAt?: number };
+    return session.username === ADMIN_USERNAME && typeof session.expiresAt === 'number' && session.expiresAt > Math.floor(Date.now() / 1000);
+  } catch {
+    return false;
+  }
+}
+
+function requireAdmin(req: express.Request, res: express.Response, next: express.NextFunction): void {
+  if (!isAdminRequest(req)) {
+    res.status(401).json({ error: 'Требуется вход администратора' });
+    return;
+  }
+  next();
+}
+
+app.post('/api/admin/auth/login', (req, res) => {
+  if (!ADMIN_PASSWORD) {
+    res.status(503).json({ error: 'Пароль администратора не настроен на сервере. Задайте ADMIN_PASSWORD в переменных окружения.' });
+    return;
+  }
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  const now = Date.now();
+  const attempt = loginAttempts.get(ip);
+  if (attempt && attempt.resetAt > now && attempt.count >= 8) {
+    res.status(429).json({ error: 'Слишком много попыток входа. Попробуйте через 15 минут.' });
+    return;
+  }
+  if (!attempt || attempt.resetAt <= now) loginAttempts.set(ip, { count: 0, resetAt: now + 15 * 60 * 1000 });
+  const body = req.body as { username?: unknown; password?: unknown };
+  const username = typeof body.username === 'string' ? body.username : '';
+  const password = typeof body.password === 'string' ? body.password : '';
+  const salt = process.env.ADMIN_PASSWORD_SALT || 'verdikt-admin-password-v1';
+  const usernameOk = constantTimeEqual(username, ADMIN_USERNAME);
+  const passwordOk = constantTimeEqual(
+    scryptSync(password, salt, 64).toString('hex'),
+    scryptSync(ADMIN_PASSWORD, salt, 64).toString('hex'),
+  );
+  if (!usernameOk || !passwordOk) {
+    const current = loginAttempts.get(ip)!;
+    current.count += 1;
+    res.status(401).json({ error: 'Неверный логин или пароль' });
+    return;
+  }
+  loginAttempts.delete(ip);
+  const token = createAdminToken(ADMIN_USERNAME);
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${ADMIN_COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${ADMIN_SESSION_TTL_SECONDS}${secure}`);
+  res.json({ authenticated: true, username: ADMIN_USERNAME });
+});
+
+app.post('/api/admin/auth/logout', (_req, res) => {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${ADMIN_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`);
+  res.json({ authenticated: false });
+});
+
+app.get('/api/admin/auth/me', requireAdmin, (_req, res) => {
+  res.json({ authenticated: true, username: ADMIN_USERNAME });
+});
+
+// All administrative APIs below this point require a valid signed, HttpOnly session cookie.
+app.use('/api/admin', requireAdmin);
+
 
 const wbAdapter = new WildberriesAdapter();
 
@@ -184,12 +285,25 @@ app.get('/api/image-proxy', async (req, res) => {
   }
 });
 
-// --- Admin Layer CRUD: Categories & Sources Registry ---
+
+/* Public read-only registry: expose only enabled sources needed by the search UI. */
 app.get('/api/categories', (_req, res) => {
   res.json({ categories: listCategories() });
 });
 
-app.post('/api/categories', (req, res) => {
+app.get('/api/sources', (req, res) => {
+  const cat = typeof req.query.category_id === 'string' && req.query.category_id.trim()
+    ? req.query.category_id.trim()
+    : undefined;
+  res.json({ sources: listSources(cat).filter((source) => source.enabled) });
+});
+
+/* Protected administrative registry. */
+app.get('/api/admin/categories', (_req, res) => {
+  res.json({ categories: listCategories() });
+});
+
+app.post('/api/admin/categories', (req, res) => {
   const parsed = categoryCreateSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Некорректные данные категории', details: parsed.error.flatten() });
@@ -205,7 +319,7 @@ app.post('/api/categories', (req, res) => {
   }
 });
 
-app.delete('/api/categories/:id', (req, res) => {
+app.delete('/api/admin/categories/:id', (req, res) => {
   const ok = deleteCategory(req.params.id);
   if (!ok) {
     res.status(400).json({ error: 'Базовую категорию нельзя удалить или она не найдена' });
@@ -214,14 +328,14 @@ app.delete('/api/categories/:id', (req, res) => {
   res.json({ deleted: true });
 });
 
-app.get('/api/sources', (req, res) => {
+app.get('/api/admin/sources', (req, res) => {
   const cat = typeof req.query.category_id === 'string' && req.query.category_id.trim()
     ? req.query.category_id.trim()
     : undefined;
   res.json({ sources: listSources(cat) });
 });
 
-app.post('/api/sources', (req, res) => {
+app.post('/api/admin/sources', (req, res) => {
   const parsed = sourceCreateSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Проверьте поля площадки', details: parsed.error.flatten() });
@@ -230,7 +344,7 @@ app.post('/api/sources', (req, res) => {
   try {
     const created = createSource({
       name: parsed.data.name,
-      domain: parsed.data.domain.replace(/^https?:\/\//i, '').replace(/\/+$/, ''),
+      domain: parsed.data.domain.replace(/^https?:[/][/]/i, '').replace(/[/]+$/, ''),
       category_id: parsed.data.category_id,
       source_type: parsed.data.source_type,
       parser_mode: parsed.data.parser_mode,
@@ -246,7 +360,7 @@ app.post('/api/sources', (req, res) => {
   }
 });
 
-app.patch('/api/sources/:id', (req, res) => {
+app.patch('/api/admin/sources/:id', (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
     res.status(400).json({ error: 'Некорректный ID площадки' });
@@ -258,9 +372,7 @@ app.patch('/api/sources/:id', (req, res) => {
     return;
   }
   const patch = { ...parsed.data };
-  if (patch.domain) {
-    patch.domain = patch.domain.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
-  }
+  if (patch.domain) patch.domain = patch.domain.replace(/^https?:[/][/]/i, '').replace(/[/]+$/, '');
   const updated = updateSource(id, patch);
   if (!updated) {
     res.status(404).json({ error: 'Площадка не найдена' });
@@ -269,7 +381,7 @@ app.patch('/api/sources/:id', (req, res) => {
   res.json({ source: updated });
 });
 
-app.delete('/api/sources/:id', (req, res) => {
+app.delete('/api/admin/sources/:id', (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
     res.status(400).json({ error: 'Некорректный ID площадки' });
@@ -562,11 +674,11 @@ function walkBlueprintFiles(dir: string, acc: BlueprintFileEntry[] = []): Bluepr
   return acc.sort((a, b) => a.path.localeCompare(b.path));
 }
 
-app.get('/api/blueprints', (_req, res) => {
+app.get('/api/blueprints', requireAdmin, (_req, res) => {
   res.json({ files: walkBlueprintFiles(BLUEPRINTS_DIR) });
 });
 
-app.get('/api/blueprints/file', (req, res) => {
+app.get('/api/blueprints/file', requireAdmin, (req, res) => {
   const relPath = typeof req.query.path === 'string' ? req.query.path : '';
   if (!relPath || relPath.includes('..') || path.isAbsolute(relPath)) {
     res.status(400).json({ error: 'Недопустимый путь файла' });
