@@ -1,0 +1,77 @@
+name: Deploy Verdikt to VPS
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verdikt-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build and deploy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT || 22 }}
+          command_timeout: 20m
+          script_stop: true
+          script: |
+            set -Eeuo pipefail
+            cd /srv/verdikt
+
+            export PATH="/root/.bun/bin:/usr/local/bin:/usr/bin:$PATH"
+
+            echo "Fetching latest main..."
+            git fetch origin main
+            PREVIOUS="$(git rev-parse HEAD)"
+            TARGET="$(git rev-parse origin/main)"
+
+            if [ "$PREVIOUS" = "$TARGET" ]; then
+              echo "Already up to date: $TARGET"
+              exit 0
+            fi
+
+            DB_PATH="/srv/verdikt/data/pqmarket.db"
+            BACKUP_DIR="/srv/verdikt-backups"
+            mkdir -p "$BACKUP_DIR"
+            if [ -f "$DB_PATH" ] && command -v sqlite3 >/dev/null 2>&1; then
+              BACKUP_FILE="$BACKUP_DIR/pqmarket-$(date -u +%Y%m%dT%H%M%SZ).db"
+              sqlite3 "$DB_PATH" ".backup '$BACKUP_FILE'"
+              find "$BACKUP_DIR" -type f -name 'pqmarket-*.db' -mtime +7 -delete
+              echo "Database backup: $BACKUP_FILE"
+            else
+              echo "SQLite backup skipped (database missing or sqlite3 unavailable)."
+            fi
+
+            rollback() {
+              echo "Deployment failed. Rolling back to $PREVIOUS..."
+              git reset --hard "$PREVIOUS" || true
+              bun install --frozen-lockfile || true
+              bun run build || true
+              systemctl restart verdikt || true
+            }
+            trap 'rollback' ERR
+
+            git reset --hard "$TARGET"
+            bun install --frozen-lockfile
+            bun run lint
+            bun run build
+            systemctl restart verdikt
+
+            sleep 3
+            systemctl is-active --quiet verdikt
+            curl --fail --silent --show-error http://127.0.0.1:4000/api/health >/dev/null
+
+            trap - ERR
+            echo "Deployment successful: $TARGET"
