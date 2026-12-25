@@ -9,6 +9,7 @@ import {
   Search,
   ShieldAlert,
   Star,
+  LockKeyhole,
   Sun,
   Tag,
 } from 'lucide-react';
@@ -31,12 +32,10 @@ import { findRegionByDest, WB_REGIONS } from '../shared/regions';
 import { ComparisonTable, type SortKey } from './components/ComparisonTable';
 import { PriceHistoryChart } from './components/PriceHistoryChart';
 import { ReviewIntelligence } from './components/ReviewIntelligence';
-import { AdminConsoleView } from './components/AdminConsoleView';
 import { RunsHistoryView } from './components/RunsHistoryView';
-import { PythonBlueprintView } from './components/PythonBlueprintView';
 import { formatNumber, formatRub, marketplaceLabel, safeHref } from './lib/format';
 
-type ActiveTab = 'compare' | 'history' | 'admin' | 'python';
+type ActiveTab = 'compare' | 'history';
 
 const CATEGORY_EXAMPLES: Record<string, string[]> = {
   products: [
@@ -405,10 +404,8 @@ export default function App() {
           <nav aria-label="Основная навигация" className="hidden md:flex items-center gap-7 text-sm font-semibold">
             {(
               [
-                ['compare', 'Поиск и разбор'],
+                ['compare', 'Поиск'],
                 ['history', 'История'],
-                ['admin', 'Администрирование'],
-                ['python', 'Код Python'],
               ] as const
             ).map(([tab, label]) => (
               <button
@@ -417,7 +414,6 @@ export default function App() {
                 onClick={() => {
                   setActiveTab(tab);
                   if (tab === 'history') void fetchRuns();
-                  if (tab === 'admin') void refreshRegistry();
                 }}
                 className={`py-5 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                   activeTab === tab
@@ -449,10 +445,8 @@ export default function App() {
           <div className="flex items-center px-4 gap-5 text-xs font-semibold">
             {(
               [
-                ['compare', 'Разбор'],
+                ['compare', 'Поиск'],
                 ['history', 'История'],
-                ['admin', 'Админ'],
-                ['python', 'Python'],
               ] as const
             ).map(([tab, label]) => (
               <button
@@ -461,7 +455,6 @@ export default function App() {
                 onClick={() => {
                   setActiveTab(tab);
                   if (tab === 'history') void fetchRuns();
-                  if (tab === 'admin') void refreshRegistry();
                 }}
                 className={`py-2.5 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                   activeTab === tab
@@ -860,30 +853,13 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'admin' && (
-          <AdminConsoleView
-            categories={categories}
-            sources={sources}
-            onRefreshRegistry={refreshRegistry}
-            dest={dest}
-            onDestChange={setDest}
-            proxyUrl={proxyUrl}
-            onProxyUrlChange={setProxyUrl}
-            minSimilarity={minSimilarity}
-            onMinSimilarityChange={setMinSimilarity}
-            limit={limit}
-            onLimitChange={setLimit}
-            adapterStatuses={adapterStatuses}
-          />
-        )}
-
-        {activeTab === 'python' && <PythonBlueprintView />}
       </main>
 
       <footer className="border-t border-[#E3E7EE] dark:border-[#222C3A] bg-white dark:bg-[#0E141C] mt-8">
         <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#5B6472] dark:text-[#8A96A8]">
           <span>Verdikt · Где лучше и дешевле — товары, услуги, недвижимость, работа, отзывы</span>
-          <span className="font-mono-num">Два слоя · Проверка отзывов · SQLite WAL</span>
+          <span className="font-mono-num">Проверка отзывов · Сравнение предложений</span>
+          <a href="/admin" aria-label="Вход администратора" title="Вход администратора" className="inline-flex items-center justify-center w-7 h-7 rounded-md text-[#94A3B8] hover:text-[#475569] dark:hover:text-[#CBD5E1] opacity-40 hover:opacity-100 transition-opacity"><LockKeyhole className="w-3.5 h-3.5" /><span className="sr-only">Администрирование</span></a>
         </div>
       </footer>
     </div>
