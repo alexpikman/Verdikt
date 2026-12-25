@@ -3,7 +3,6 @@ import {
   Award,
   CheckCircle2,
   Clock,
-  MapPin,
   Moon,
   RefreshCw,
   Search,
@@ -21,14 +20,13 @@ import type {
   HistoryResponse,
   MarketplaceId,
   ProductOffer,
-  RescoreResponse,
   ReviewInsight,
   ScoringWeights,
   SearchRun,
   SourceRecord,
   VerdictSummary,
 } from '../shared/types';
-import { findRegionByDest, WB_REGIONS } from '../shared/regions';
+import { readSearchSettings } from './lib/searchSettings';
 import { ComparisonTable, type SortKey } from './components/ComparisonTable';
 import { PriceHistoryChart } from './components/PriceHistoryChart';
 import { ReviewIntelligence } from './components/ReviewIntelligence';
@@ -50,15 +48,6 @@ const CATEGORY_EXAMPLES: Record<string, string[]> = {
   restaurants: ['итальянский ресторан с пастой', 'уютная кофейня с завтраками'],
 };
 
-function computeNormalized(weights: ScoringWeights): ScoringWeights {
-  const total = weights.price + weights.rating + weights.delivery;
-  if (total <= 0) return { price: 0.5, rating: 0.3, delivery: 0.2 };
-  return {
-    price: weights.price / total,
-    rating: weights.rating / total,
-    delivery: weights.delivery / total,
-  };
-}
 
 export default function App() {
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -78,15 +67,11 @@ export default function App() {
 
   // Search & scoring state
   const [query, setQuery] = useState<string>('');
-  const [dest, setDest] = useState<number>(-1257786);
-  const [proxyUrl, setProxyUrl] = useState<string>('');
-  const [minSimilarity, setMinSimilarity] = useState<number>(20);
-  const [limit, setLimit] = useState<number>(8);
-  const [weights, setWeights] = useState<ScoringWeights>({
-    price: 50,
-    rating: 30,
-    delivery: 20,
-  });
+  const [dest, setDest] = useState<number>(() => readSearchSettings().dest);
+  const [proxyUrl] = useState<string>(() => readSearchSettings().proxyUrl);
+  const [minSimilarity, setMinSimilarity] = useState<number>(() => readSearchSettings().minSimilarity);
+  const [limit] = useState<number>(() => readSearchSettings().limit);
+  const [weights, setWeights] = useState<ScoringWeights>(() => readSearchSettings().weights);
 
   // Active live comparison state
   const [currentRunId, setCurrentRunId] = useState<number | null>(null);
@@ -98,7 +83,6 @@ export default function App() {
   const [filteredOutCount, setFilteredOutCount] = useState<number>(0);
   const [adapterStatuses, setAdapterStatuses] = useState<AdapterStatus[]>([]);
   const [loadingCompare, setLoadingCompare] = useState<boolean>(false);
-  const [loadingRescore, setLoadingRescore] = useState<boolean>(false);
   const [apiError, setApiError] = useState<string | null>(null);
 
   // Table filter & sort state
@@ -298,27 +282,6 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleRescore = useCallback(async () => {
-    if (!currentRunId) return;
-    setLoadingRescore(true);
-    setApiError(null);
-    try {
-      const res = await fetch(`/api/rescore/${currentRunId}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ weights }),
-      });
-      const data = (await res.json().catch(() => ({}))) as RescoreResponse & { error?: string };
-      if (!res.ok) throw new Error(data.error ?? 'Ошибка пересчёта');
-      setOffers(data.offers);
-      void fetchRuns();
-    } catch (err) {
-      setApiError(err instanceof Error ? err.message : 'Ошибка пересчёта');
-    } finally {
-      setLoadingRescore(false);
-    }
-  }, [currentRunId, fetchRuns, weights]);
-
   const handleSort = (key: SortKey) => {
     if (sortKey === key) {
       setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
@@ -367,8 +330,6 @@ export default function App() {
     () => sources.filter((s) => s.category_id === activeCategoryId && s.enabled),
     [sources, activeCategoryId],
   );
-  const normWeights = useMemo(() => computeNormalized(weights), [weights]);
-  const selectedRegion = findRegionByDest(dest);
   const examples = CATEGORY_EXAMPLES[activeCategoryId] ?? [];
 
   return (
@@ -484,26 +445,6 @@ export default function App() {
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  <label htmlFor="hero-region-select" className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#374151] dark:text-[#CBD5E1] whitespace-nowrap">
-                    <MapPin className="w-3.5 h-3.5 text-[#CB11AB] dark:text-[#E879F9]" />
-                    <span>Город:</span>
-                  </label>
-                  <select
-                    id="hero-region-select"
-                    value={WB_REGIONS.some((r) => r.dest === dest) ? dest : 'custom'}
-                    onChange={(e) => {
-                      if (e.target.value !== 'custom') setDest(Number(e.target.value));
-                    }}
-                    className="h-9 px-3 text-xs font-semibold bg-white dark:bg-[#0E141C] border border-[#CBD5E1] dark:border-[#2B3748] rounded-lg text-[#111827] dark:text-[#E8EDF3] focus:outline-none focus:ring-2 focus:ring-[#005BFF]/30 shadow-xs"
-                  >
-                    {WB_REGIONS.map((region) => (
-                      <option key={region.id} value={region.dest}>
-                        {region.city} ({region.region})
-                      </option>
-                    ))}
-                  </select>
-                </div>
               </div>
 
               {/* Dynamic Vertical / Category Switcher from Admin Registry */}
@@ -572,84 +513,11 @@ export default function App() {
                   ))}
                 </div>
                 <div className="font-mono-num">
-                  Активных источников: {activeCategorySources.length} ·{' '}
-                  {selectedRegion?.city ?? `dest ${dest}`}
+                  Активных источников: {activeCategorySources.length}
                 </div>
               </div>
 
-              {/* Scoring weights strip */}
-              <div className="pt-4 border-t border-[#DCE2EC]/80 dark:border-[#222C3A] grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
-                <div className="md:col-span-3 space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <label htmlFor="w-price" className="font-semibold text-[#374151] dark:text-[#CBD5E1]">
-                      Вес цены
-                    </label>
-                    <span className="font-mono-num font-semibold text-[#0F766E] dark:text-[#2DD4BF]">
-                      {Math.round(normWeights.price * 100)}%
-                    </span>
-                  </div>
-                  <input
-                    id="w-price"
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={weights.price}
-                    onChange={(e) => setWeights((prev) => ({ ...prev, price: Number(e.target.value) }))}
-                    className="pq-slider w-full"
-                  />
-                </div>
 
-                <div className="md:col-span-3 space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <label htmlFor="w-rating" className="font-semibold text-[#374151] dark:text-[#CBD5E1]">
-                      Вес рейтинга (Bayes)
-                    </label>
-                    <span className="font-mono-num font-semibold text-[#7B1FA2] dark:text-[#C084FC]">
-                      {Math.round(normWeights.rating * 100)}%
-                    </span>
-                  </div>
-                  <input
-                    id="w-rating"
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={weights.rating}
-                    onChange={(e) => setWeights((prev) => ({ ...prev, rating: Number(e.target.value) }))}
-                    className="pq-slider w-full"
-                  />
-                </div>
-
-                <div className="md:col-span-3 space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <label htmlFor="w-delivery" className="font-semibold text-[#374151] dark:text-[#CBD5E1]">
-                      Вес скорости / срока
-                    </label>
-                    <span className="font-mono-num font-semibold text-[#005BFF] dark:text-[#60A5FA]">
-                      {Math.round(normWeights.delivery * 100)}%
-                    </span>
-                  </div>
-                  <input
-                    id="w-delivery"
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={weights.delivery}
-                    onChange={(e) => setWeights((prev) => ({ ...prev, delivery: Number(e.target.value) }))}
-                    className="pq-slider w-full"
-                  />
-                </div>
-
-                <div className="md:col-span-3 flex md:justify-end">
-                  <button
-                    type="button"
-                    onClick={() => void handleRescore()}
-                    disabled={!currentRunId || loadingRescore}
-                    className="px-4 py-2 text-xs font-semibold text-[#111827] dark:text-[#E8EDF3] bg-white dark:bg-[#0E141C] border border-[#CBD5E1] dark:border-[#2B3748] rounded-lg hover:bg-[#F1F4F8] dark:hover:bg-[#1A2330] disabled:opacity-50 transition-colors whitespace-nowrap"
-                  >
-                    {loadingRescore ? 'Пересчёт...' : 'Пересчитать веса'}
-                  </button>
-                </div>
-              </div>
             </section>
 
             {apiError && (
