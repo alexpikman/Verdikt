@@ -317,6 +317,8 @@ export function seedDefaultRegistryIfEmpty() {
       { name: 'Ozon', domain: 'ozon.ru', category_id: 'products', source_type: 'marketplace', parser_mode: 'gemini_search', brand_color: '#005BFF', search_url_template: 'https://www.ozon.ru/search/?text={query}', priority: 10, notes: 'Поиск через индекс + Playwright в локальном Python' },
       { name: 'Яндекс Маркет', domain: 'market.yandex.ru', category_id: 'products', source_type: 'marketplace', parser_mode: 'gemini_search', brand_color: '#EAB308', search_url_template: 'https://market.yandex.ru/search?text={query}', priority: 9, notes: 'Сравнение цен и рейтинга' },
       { name: 'DNS', domain: 'dns-shop.ru', category_id: 'products', source_type: 'marketplace', parser_mode: 'gemini_search', brand_color: '#F97316', search_url_template: 'https://www.dns-shop.ru/search/?q={query}', priority: 8, notes: 'Электроника и бытовая техника' },
+      { name: 'М.Видео', domain: 'mvideo.ru', category_id: 'products', source_type: 'marketplace', parser_mode: 'gemini_search', brand_color: '#DC2626', search_url_template: 'https://www.mvideo.ru/product-list-page?q={query}', priority: 8, notes: 'Бытовая техника и электроника' },
+      { name: 'Ситилинк', domain: 'citilink.ru', category_id: 'products', source_type: 'marketplace', parser_mode: 'gemini_search', brand_color: '#F97316', search_url_template: 'https://www.citilink.ru/search/?text={query}', priority: 8, notes: 'Компьютеры, электроника и техника' },
       { name: 'Авито', domain: 'avito.ru', category_id: 'products', source_type: 'classifier', parser_mode: 'gemini_search', brand_color: '#0EA5E9', search_url_template: 'https://www.avito.ru/?q={query}', priority: 7, notes: 'Новые и б/у предложения' },
       { name: 'Отзовик', domain: 'otzovik.com', category_id: 'products', source_type: 'reviews', parser_mode: 'gemini_search', brand_color: '#16A34A', search_url_template: 'https://otzovik.com/?search_text={query}', priority: 9, notes: 'Независимые отзывы покупателей' },
       { name: 'Irecommend', domain: 'irecommend.ru', category_id: 'products', source_type: 'reviews', parser_mode: 'gemini_search', brand_color: '#DB2777', search_url_template: 'https://irecommend.ru/srch?query={query}', priority: 8, notes: 'Развёрнутые отзывы с фото' },
@@ -364,6 +366,38 @@ export function seedDefaultRegistryIfEmpty() {
     const now = new Date().toISOString();
     db.prepare(`INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (1, 'initial_verdikt_schema', ?)`).run(now);
     db.prepare(`INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (2, 'cache_scheduler_audit_tables', ?)`).run(now);
+  }
+
+  // Idempotent migration v3: add M.Video and Citilink to existing products registries without duplicating
+  const mig3Count = (db.prepare(`SELECT COUNT(*) AS cnt FROM schema_migrations WHERE version = 3`).get() as { cnt: number }).cnt;
+  if (mig3Count === 0) {
+    const now = new Date().toISOString();
+    const extraProductSources = [
+      { name: 'М.Видео', domain: 'mvideo.ru', category_id: 'products', source_type: 'marketplace', parser_mode: 'gemini_search', brand_color: '#DC2626', search_url_template: 'https://www.mvideo.ru/product-list-page?q={query}', priority: 8, notes: 'Бытовая техника и электроника' },
+      { name: 'Ситилинк', domain: 'citilink.ru', category_id: 'products', source_type: 'marketplace', parser_mode: 'gemini_search', brand_color: '#F97316', search_url_template: 'https://www.citilink.ru/search/?text={query}', priority: 8, notes: 'Компьютеры, электроника и техника' },
+    ];
+    const checkExists = db.prepare(
+      `SELECT COUNT(*) AS cnt FROM sources_registry WHERE category_id = ? AND LOWER(domain) LIKE ?`,
+    );
+    const insExtra = db.prepare(
+      `INSERT INTO sources_registry (
+        name, domain, category_id, source_type, parser_mode,
+        brand_color, search_url_template, priority, enabled, notes, created_at
+      ) VALUES (
+        @name, @domain, @category_id, @source_type, @parser_mode,
+        @brand_color, @search_url_template, @priority, 1, @notes, @created_at
+      )`,
+    );
+    const tx = db.transaction(() => {
+      for (const s of extraProductSources) {
+        const exists = (checkExists.get(s.category_id, `%${s.domain.toLowerCase()}%`) as { cnt: number }).cnt > 0;
+        if (!exists) {
+          insExtra.run({ ...s, created_at: now });
+        }
+      }
+      db.prepare(`INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (3, 'add_mvideo_citilink_sources', ?)`).run(now);
+    });
+    tx();
   }
 
   // Seed default gentle periodic monitoring tasks (zero Gemini quota: direct WB/YM/Otzovik)

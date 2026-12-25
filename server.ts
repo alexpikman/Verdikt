@@ -50,9 +50,11 @@ import {
 } from './server/db';
 import { scoreOffers } from './server/matcher';
 import { extractWbSkus, WildberriesAdapter } from './server/adapters/wildberries';
+import { OzonAdapter } from './server/adapters/ozon';
 import { YandexMarketAdapter } from './server/adapters/yandexMarket';
+import { CitilinkAdapter, DnsAdapter, MvideoAdapter } from './server/adapters/retailers';
 import { searchOtzovikReviews } from './server/adapters/otzovik';
-import { isAllowedImageUrl } from './server/adapters/base';
+import { deduplicateOffers, isAllowedImageUrl, normalizeOfferUrl } from './server/adapters/base';
 import {
   analyzeReviewText,
   buildDeterministicVerdict,
@@ -64,6 +66,7 @@ import { executeScheduledTaskById, startCategoryScheduler, stopCategoryScheduler
 import {
   autoStartXrayIfConfigured,
   getGeneratedXrayConfigText,
+  getLocalProxyUrlIfRunning,
   getXraySummary,
   parseVlessUri,
   removeXrayConfigFile,
@@ -403,7 +406,11 @@ app.post('/api/admin/schedules/:id/run', async (req, res) => {
 });
 
 const wbAdapter = new WildberriesAdapter();
+const ozonAdapter = new OzonAdapter();
 const ymAdapter = new YandexMarketAdapter();
+const dnsAdapter = new DnsAdapter();
+const mvideoAdapter = new MvideoAdapter();
+const citilinkAdapter = new CitilinkAdapter();
 
 const compareSchema = z.object({
   query: z.string().trim().min(2, 'Введите минимум 2 символа, название товара или артикул WB').max(600),
@@ -741,16 +748,24 @@ app.post('/api/compare', async (req, res) => {
 
   const enabledSources = listSources(category.id).filter((s) => s.enabled);
   const cityLabel = findRegionByDest(input.dest)?.city ?? `Россия (dest ${input.dest})`;
+  const internalProxyUrl = getLocalProxyUrlIfRunning() ?? undefined;
+
+  const isDomainEnabled = (needle: string) =>
+    enabledSources.some((s) => s.domain.toLowerCase().includes(needle.toLowerCase()));
 
   const directWbSkus = extractWbSkus(input.query);
-  const allOffers: RawMarketplaceOffer[] = [];
+  let allOffers: RawMarketplaceOffer[] = [];
   const adapterStatuses: AdapterStatus[] = [];
   let verdict: VerdictSummary | null = null;
   let reviewInsights: ReviewInsight[] = [];
   let groundedSources: GroundedSource[] = [];
 
   let cacheTtl = 0;
-  const cacheKey = `${category.id}::${input.query.trim().toLowerCase()}`;
+  const enabledDomainsFingerprint = enabledSources
+    .map((s) => s.domain.toLowerCase().replace(/^www\./, ''))
+    .sort()
+    .join(',');
+  const cacheKey = `${category.id}::${input.dest}::${enabledDomainsFingerprint}::${input.query.trim().toLowerCase()}`;
 
   if (directWbSkus.length > 0) {
     // Direct WB SKU / URL mode (100% live from wbbasket.ru CDN with real photos & price-history.json)
@@ -759,16 +774,17 @@ app.post('/api/compare', async (req, res) => {
       limit: input.limit,
       dest: input.dest,
       proxyUrl: process.env.SCRAPER_PROXY_URL,
+      internalProxyUrl,
       timeoutMs: 6500,
     });
-    allOffers.push(...wbResult.offers);
-    adapterStatuses.push(wbResult.status);
-    if (wbResult.offers.length > 0) {
-      const sortedByPrice = [...wbResult.offers]
+    allOffers = deduplicateOffers(wbResult.offers);
+    adapterStatuses.push({ ...wbResult.status, enabled_in_registry: isDomainEnabled('wildberries') });
+    if (allOffers.length > 0) {
+      const sortedByPrice = [...allOffers]
         .filter((o) => o.price > 0)
         .sort((a, b) => a.price - b.price);
       verdict = {
-        headline: `Прямой разбор ${wbResult.offers.length} карточек Wildberries с реальными фото и историей цен.`,
+        headline: `Прямой разбор ${allOffers.length} карточек Wildberries с реальными фото и историей цен.`,
         best_overall:
           sortedByPrice.length > 0
             ? `Самый выгодный вариант по найденной цене: ${sortedByPrice[0].title} (${sortedByPrice[0].price.toLocaleString('ru-RU')} ₽, SKU ${sortedByPrice[0].sku}).`
@@ -779,13 +795,13 @@ app.post('/api/compare', async (req, res) => {
             : 'Точная цена не отдана API для выбранного SKU.',
         quality_note: 'Наведите на миниатюру для увеличенного фото карточки или введите текстовый запрос для поиска сразу по всем площадкам и отзовикам.',
         fake_reviews_alert: 'Для автоматической проверки отзывов на накрутку введите название товара текстом — подтянутся Отзовик и Irecommend.',
-        key_takeaways: wbResult.offers
+        key_takeaways: allOffers
           .slice(0, 3)
           .map((o) => `${o.title.slice(0, 56)} — ${o.price > 0 ? `${o.price.toLocaleString('ru-RU')} ₽` : 'цена уточняется'}`),
       };
     }
   } else {
-    // 1. Check 6-hour SQLite cache first (prevents burning Gemini 429 quota on repeated queries)
+    // 1. Check region- & source-aware SQLite cache first (prevents burning Gemini 429 quota on repeated queries)
     const cached = getCachedSearch(cacheKey);
     if (cached) {
       res.json({
@@ -798,45 +814,75 @@ app.post('/api/compare', async (req, res) => {
       return;
     }
 
-    // 2. Run zero-quota direct live adapters in parallel (Otzovik + Yandex Market SSR when applicable)
-    const directTasks: Array<Promise<void>> = [
-      (async () => {
-        const otz = await searchOtzovikReviews(input.query, 5, 5500);
-        reviewInsights.push(...otz.insights);
-        groundedSources.push(...otz.insights.map((r) => ({ url: r.url, title: r.source_name })));
-        adapterStatuses.push(otz.status);
-      })(),
-    ];
-
-    if (category.id === 'products' || category.id === 'furniture') {
-      directTasks.push(
-        (async () => {
-          const ymRes = await ymAdapter.search({
-            query: input.query,
-            limit: Math.min(8, input.limit),
-            dest: input.dest,
-            timeoutMs: 6500,
-          });
-          allOffers.push(...ymRes.offers);
-          adapterStatuses.push(ymRes.status);
-        })(),
-      );
-    }
-
-    await Promise.all(directTasks);
-
-    // 3. Enrich with Gemini Google Search Grounding (if not in 429 cooldown)
+    // 2. Run ALL enabled direct adapters AND Gemini Google Search Grounding simultaneously in parallel
     let geminiErrorMsg: string | null = null;
     let geminiStatusCode = 502;
     let geminiSucceededWithData = false;
+    let groundedCoverage: Record<string, number> = {};
     const cooldownLeft = getGeminiCooldownSecondsLeft();
+
+    const directOffersBucket: RawMarketplaceOffer[] = [];
+    const groundedOffersBucket: RawMarketplaceOffer[] = [];
+    const parallelTasks: Array<Promise<void>> = [];
+
+    const runDirectOfferAdapter = (
+      adapter: { search: (ctx: { query: string; limit: number; dest: number; proxyUrl?: string; internalProxyUrl?: string; timeoutMs?: number }) => Promise<{ offers: RawMarketplaceOffer[]; status: AdapterStatus }> },
+      timeoutMs: number,
+      perAdapterLimit: number,
+    ) => {
+      parallelTasks.push(
+        (async () => {
+          const result = await adapter.search({
+            query: input.query,
+            limit: perAdapterLimit,
+            dest: input.dest,
+            proxyUrl: process.env.SCRAPER_PROXY_URL,
+            internalProxyUrl,
+            timeoutMs,
+          });
+          directOffersBucket.push(...result.offers);
+          adapterStatuses.push({ ...result.status, enabled_in_registry: true });
+        })(),
+      );
+    };
+
+    const isRetailCategory = category.id === 'products' || category.id === 'furniture';
+
+    if (isDomainEnabled('wildberries') && isRetailCategory) {
+      runDirectOfferAdapter(wbAdapter, 5500, Math.min(8, input.limit));
+    }
+    if (isDomainEnabled('ozon') && isRetailCategory) {
+      runDirectOfferAdapter(ozonAdapter, 4500, Math.min(8, input.limit));
+    }
+    if (isDomainEnabled('market.yandex.ru') && isRetailCategory) {
+      runDirectOfferAdapter(ymAdapter, 6500, Math.min(8, input.limit));
+    }
+    if (isDomainEnabled('dns-shop.ru') && category.id === 'products') {
+      runDirectOfferAdapter(dnsAdapter, 4500, Math.min(6, input.limit));
+    }
+    if (isDomainEnabled('mvideo.ru') && category.id === 'products') {
+      runDirectOfferAdapter(mvideoAdapter, 4500, Math.min(6, input.limit));
+    }
+    if (isDomainEnabled('citilink.ru') && category.id === 'products') {
+      runDirectOfferAdapter(citilinkAdapter, 4500, Math.min(6, input.limit));
+    }
+    if (isDomainEnabled('otzovik')) {
+      parallelTasks.push(
+        (async () => {
+          const otz = await searchOtzovikReviews(input.query, 5, 5500);
+          reviewInsights.push(...otz.insights);
+          groundedSources.push(...otz.insights.map((r) => ({ url: r.url, title: r.source_name })));
+          adapterStatuses.push({ ...otz.status, enabled_in_registry: true });
+        })(),
+      );
+    }
 
     if (cooldownLeft > 0) {
       geminiStatusCode = 429;
       geminiErrorMsg = `Лимит Gemini Search на паузе (${cooldownLeft} сек). Показаны реальные данные прямых парсеров без квоты.`;
       adapterStatuses.push({
         marketplace: 'gemini_search',
-        label: 'Живой метапоиск Verdikt',
+        label: 'Живой метапоиск (Google Search)',
         state: 'antibot_blocked',
         offers_count: 0,
         live_offers_count: 0,
@@ -846,68 +892,133 @@ app.post('/api/compare', async (req, res) => {
         checked_at: new Date().toISOString(),
         endpoint_hint: 'Google Search Grounding (cooldown)',
         proxy_used: false,
+        started: false,
+        response_received: false,
+        blocked_by_antibot: true,
+        timed_out: false,
+        runtime_available: true,
+        error_reason: `Пауза квоты 429 (${cooldownLeft} сек).`,
+        enabled_in_registry: true,
       });
     } else {
-      try {
-        const webResult = await runGroundedMetaSearch({
-          query: input.query,
-          category,
-          city: cityLabel,
-          sources: enabledSources,
-          limit: input.limit,
-        });
-        // Merge offers deduplicated by URL
-        const seenOfferUrls = new Set(allOffers.map((o) => o.url));
-        for (const o of webResult.offers) {
-          if (!seenOfferUrls.has(o.url)) {
-            seenOfferUrls.add(o.url);
-            allOffers.push(o);
+      parallelTasks.push(
+        (async () => {
+          const geminiStarted = Date.now();
+          let timeoutId: NodeJS.Timeout | null = null;
+          try {
+            const searchPromise = runGroundedMetaSearch({
+              query: input.query,
+              category,
+              city: cityLabel,
+              sources: enabledSources,
+              limit: Math.max(10, input.limit),
+            });
+            searchPromise.catch(() => {
+              // Swallow late rejection if deadline wins
+            });
+            const timeoutPromise = new Promise<never>((_, reject) => {
+              timeoutId = setTimeout(() => {
+                reject(new Error('Таймаут ожидания Gemini Search (14 сек — возможно повтор 429 на стороне API).'));
+              }, 14000);
+            });
+            const webResult = await Promise.race([searchPromise, timeoutPromise]);
+            if (timeoutId) clearTimeout(timeoutId);
+            groundedOffersBucket.push(...webResult.offers);
+            groundedCoverage = webResult.coverageByMarketplace;
+            reviewInsights.push(...webResult.reviewInsights);
+            groundedSources.push(...webResult.groundedSources);
+            if (webResult.verdict) verdict = webResult.verdict;
+            adapterStatuses.push({ ...webResult.status, enabled_in_registry: true });
+            geminiSucceededWithData = webResult.offers.length > 0 || webResult.reviewInsights.length > 0;
+          } catch (err) {
+            if (timeoutId) clearTimeout(timeoutId);
+            const geminiLatency = Date.now() - geminiStarted;
+            const rawMsg = err instanceof Error ? err.message : 'Ошибка живого метапоиска';
+            const isTimeout = rawMsg.toLowerCase().includes('таймаут') || rawMsg.toLowerCase().includes('timeout') || rawMsg.toLowerCase().includes('abort');
+            const isQuota =
+              rawMsg.includes('429') ||
+              rawMsg.toLowerCase().includes('quota') ||
+              rawMsg.toLowerCase().includes('rate limit');
+            geminiStatusCode = isQuota ? 429 : isTimeout ? 504 : 502;
+            geminiErrorMsg = isQuota
+              ? 'Превышен временный лимит запросов к Gemini Search (429). Прямые парсеры работают независимо от квоты ИИ.'
+              : rawMsg;
+            adapterStatuses.push({
+              marketplace: 'gemini_search',
+              label: 'Живой метапоиск (Google Search)',
+              state: isQuota ? 'antibot_blocked' : isTimeout ? 'timeout' : 'error',
+              offers_count: 0,
+              live_offers_count: 0,
+              latency_ms: geminiLatency,
+              http_status: isTimeout ? null : geminiStatusCode,
+              message: geminiErrorMsg,
+              checked_at: new Date().toISOString(),
+              endpoint_hint: 'Google Search Grounding',
+              proxy_used: false,
+              started: true,
+              response_received: false,
+              blocked_by_antibot: isQuota,
+              timed_out: isTimeout,
+              runtime_available: true,
+              error_reason: geminiErrorMsg,
+              enabled_in_registry: true,
+            });
           }
-        }
-        // Merge review insights deduplicated by URL
-        const seenRevUrls = new Set(reviewInsights.map((r) => r.url));
-        for (const r of webResult.reviewInsights) {
-          if (!seenRevUrls.has(r.url)) {
-            seenRevUrls.add(r.url);
-            reviewInsights.push(r);
-          }
-        }
-        // Merge grounded sources deduplicated by URL
-        const seenSrcUrls = new Set(groundedSources.map((g) => g.url));
-        for (const g of webResult.groundedSources) {
-          if (!seenSrcUrls.has(g.url)) {
-            seenSrcUrls.add(g.url);
-            groundedSources.push(g);
-          }
-        }
-        if (webResult.verdict) verdict = webResult.verdict;
-        adapterStatuses.push(webResult.status);
-        geminiSucceededWithData = webResult.offers.length > 0 || webResult.reviewInsights.length > 0;
-      } catch (err) {
-        const rawMsg = err instanceof Error ? err.message : 'Ошибка живого метапоиска';
-        const isQuota =
-          rawMsg.includes('429') ||
-          rawMsg.toLowerCase().includes('quota') ||
-          rawMsg.toLowerCase().includes('rate limit');
-        geminiStatusCode = isQuota ? 429 : 502;
-        geminiErrorMsg = isQuota
-          ? 'Превышен временный лимит запросов к Gemini Search (429). Прямые парсеры (Яндекс Маркет, Отзовик, WB CDN) работают без лимитов ИИ.'
-          : rawMsg;
-        adapterStatuses.push({
-          marketplace: 'gemini_search',
-          label: 'Живой метапоиск Verdikt',
-          state: isQuota ? 'antibot_blocked' : 'error',
-          offers_count: 0,
-          live_offers_count: 0,
-          latency_ms: 0,
-          http_status: geminiStatusCode,
-          message: geminiErrorMsg,
-          checked_at: new Date().toISOString(),
-          endpoint_hint: 'Google Search Grounding',
-          proxy_used: false,
-        });
+        })(),
+      );
+    }
+
+    // Partial failure resilience: one failing source never aborts others
+    await Promise.allSettled(parallelTasks);
+
+    // Annotate direct adapters that were blocked/empty if grounded search found real offers for the same marketplace
+    for (let i = 0; i < adapterStatuses.length; i += 1) {
+      const st = adapterStatuses[i];
+      if (st.marketplace === 'gemini_search' || st.marketplace === 'otzovik') continue;
+      const groundedCount = groundedCoverage[st.marketplace] ?? 0;
+      if (st.offers_count === 0 && groundedCount > 0) {
+        adapterStatuses[i] = {
+          ...st,
+          offers_count: groundedCount,
+          message: `${st.message} Через метапоиск найдено ${groundedCount} предл.`,
+        };
       }
     }
+
+    // Deterministic order: gemini_search last, ok sources first
+    adapterStatuses.sort((a, b) => {
+      if (a.marketplace === 'gemini_search') return 1;
+      if (b.marketplace === 'gemini_search') return -1;
+      if (a.offers_count !== b.offers_count) return b.offers_count - a.offers_count;
+      return a.label.localeCompare(b.label, 'ru');
+    });
+
+    // Merge & deduplicate offers (direct live offers first, then grounded offers)
+    allOffers = deduplicateOffers([...directOffersBucket, ...groundedOffersBucket]);
+
+    // Deduplicate review insights by normalized URL
+    const seenRevUrls = new Set<string>();
+    const dedupReviews: ReviewInsight[] = [];
+    for (const r of reviewInsights) {
+      const key = normalizeOfferUrl(r.url);
+      if (!seenRevUrls.has(key)) {
+        seenRevUrls.add(key);
+        dedupReviews.push(r);
+      }
+    }
+    reviewInsights = dedupReviews;
+
+    // Deduplicate grounded sources by normalized URL
+    const seenSrcUrls = new Set<string>();
+    const dedupSources: GroundedSource[] = [];
+    for (const g of groundedSources) {
+      const key = normalizeOfferUrl(g.url);
+      if (!seenSrcUrls.has(key)) {
+        seenSrcUrls.add(key);
+        dedupSources.push(g);
+      }
+    }
+    groundedSources = dedupSources;
 
     // If neither direct parsers nor Gemini returned any real data, return the honest upstream error
     if (allOffers.length === 0 && reviewInsights.length === 0 && geminiErrorMsg) {
@@ -927,8 +1038,14 @@ app.post('/api/compare', async (req, res) => {
       });
     }
 
-    // Cache full grounded results for 6 hours, or partial direct results for 30 minutes
-    cacheTtl = geminiSucceededWithData ? 360 : allOffers.length > 0 ? 30 : 0;
+    // Cache full multi-source grounded results for 6 hours, partial results for 30 minutes; never cache empty
+    const distinctStoresCount = new Set(allOffers.map((o) => o.marketplace)).size;
+    cacheTtl =
+      geminiSucceededWithData && distinctStoresCount >= 2
+        ? 360
+        : allOffers.length > 0
+          ? 30
+          : 0;
   }
 
   const capturedAt = new Date().toISOString();

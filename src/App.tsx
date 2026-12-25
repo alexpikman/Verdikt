@@ -29,6 +29,7 @@ import { ComparisonTable, type SortKey } from './components/ComparisonTable';
 import { PriceHistoryChart } from './components/PriceHistoryChart';
 import { ReviewIntelligence } from './components/ReviewIntelligence';
 import { RunsHistoryView } from './components/RunsHistoryView';
+import { SourcesDiagnosticsPanel } from './components/SourcesDiagnosticsPanel';
 import { formatNumber, formatRub, marketplaceLabel, safeHref } from './lib/format';
 
 type ActiveTab = 'compare' | 'history';
@@ -236,6 +237,9 @@ export default function App() {
         });
         const data = (await res.json().catch(() => ({}))) as CompareResponse & { error?: string };
         if (!res.ok) {
+          if (Array.isArray(data.adapter_statuses)) {
+            setAdapterStatuses(data.adapter_statuses);
+          }
           throw new Error(data.error ?? 'Ошибка при выполнении поиска');
         }
 
@@ -324,6 +328,10 @@ export default function App() {
   const activeCategorySources = useMemo(
     () => sources.filter((s) => s.category_id === activeCategoryId && s.enabled),
     [sources, activeCategoryId],
+  );
+  const distinctMarketplacesCount = useMemo(
+    () => new Set(offers.map((o) => o.marketplace)).size,
+    [offers],
   );
   const examples = CATEGORY_EXAMPLES[activeCategoryId] ?? [];
 
@@ -522,6 +530,12 @@ export default function App() {
                 {apiError}
               </div>
             )}
+
+            <SourcesDiagnosticsPanel
+              statuses={adapterStatuses}
+              offersCount={offers.length}
+              distinctMarketplacesCount={distinctMarketplacesCount}
+            />
 
             {/* Final Verdict Banner */}
             {verdict && (

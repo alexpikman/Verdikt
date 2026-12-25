@@ -291,12 +291,13 @@ async function fetchSingleWbCard(sku: string, dest: number): Promise<RawMarketpl
 export class WildberriesAdapter extends BaseAdapter {
   readonly marketplace = 'wildberries' as const;
   readonly label = 'Wildberries';
-  readonly endpointHint = 'search.wb.ru v9 + wbbasket.ru card.json / images';
+  readonly endpointHint = 'search.wb.ru v9 / u-search.wb.ru v18 + wbbasket.ru';
 
   async search(ctx: AdapterFetchContext): Promise<AdapterResult> {
     const started = Date.now();
     const checkedAt = new Date().toISOString();
     const safeDest = Number.isFinite(ctx.dest) ? Math.trunc(ctx.dest) : -1257786;
+    const proxyConfigured = Boolean(ctx.internalProxyUrl || ctx.proxyUrl);
 
     // Path A: Real SKU / WB URL lookup via wbbasket.ru CDN (works live without datacenter block!)
     const directSkus = extractWbSkus(ctx.query);
@@ -320,6 +321,12 @@ export class WildberriesAdapter extends BaseAdapter {
             checked_at: checkedAt,
             endpoint_hint: 'basket-*.wbbasket.ru/info/ru/card.json',
             proxy_used: false,
+            started: true,
+            response_received: true,
+            blocked_by_antibot: false,
+            timed_out: false,
+            runtime_available: true,
+            error_reason: 'Карточки не найдены на CDN wbbasket.ru по указанным артикулам.',
           },
         };
       }
@@ -339,12 +346,17 @@ export class WildberriesAdapter extends BaseAdapter {
           checked_at: checkedAt,
           endpoint_hint: 'basket-*.wbbasket.ru/info/ru/card.json + price-history.json',
           proxy_used: false,
+          started: true,
+          response_received: true,
+          blocked_by_antibot: false,
+          timed_out: false,
+          runtime_available: true,
         },
       };
     }
 
-    // Path B: Real WB public keyword search API
-    const timeoutMs = ctx.timeoutMs ?? 6500;
+    // Path B: Real WB public keyword search API (try multiple current public endpoints)
+    const totalBudgetMs = Math.max(3500, ctx.timeoutMs ?? 6000);
     const params = new URLSearchParams({
       ab_testing: 'false',
       appType: '1',
@@ -360,134 +372,173 @@ export class WildberriesAdapter extends BaseAdapter {
       suppressSpellcheck: 'false',
     });
 
-    const url = `https://search.wb.ru/exactmatch/ru/common/v9/search?${params.toString()}`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const endpoints = [
+      `https://search.wb.ru/exactmatch/ru/common/v9/search?${params.toString()}`,
+      `https://u-search.wb.ru/exactmatch/ru/common/v18/search?${params.toString()}`,
+      `https://search.wb.ru/exactmatch/ru/common/v13/search?${params.toString()}`,
+    ];
 
-    try {
-      const response = await fetch(url, {
-        method: 'GET',
-        signal: controller.signal,
-        headers: {
-          Accept: 'application/json',
-          'Accept-Language': 'ru-RU,ru;q=0.9,en-US;q=0.8',
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-          Referer: 'https://www.wildberries.ru/',
-          Origin: 'https://www.wildberries.ru',
-        },
-      });
-      clearTimeout(timer);
+    let lastHttpStatus: number | null = null;
+    let lastErrorReason = '';
+    let anyResponse = false;
+    let anyAntibot = false;
+    let anyTimeout = false;
 
-      const latencyMs = Date.now() - started;
+    for (const url of endpoints) {
+      const remaining = totalBudgetMs - (Date.now() - started);
+      if (remaining < 900) {
+        anyTimeout = true;
+        break;
+      }
 
-      if (!response.ok) {
+      const perAttemptMs = Math.min(3500, remaining);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), perAttemptMs);
+
+      try {
+        const response = await fetch(url, {
+          method: 'GET',
+          signal: controller.signal,
+          headers: {
+            Accept: 'application/json',
+            'Accept-Language': 'ru-RU,ru;q=0.9,en-US;q=0.8',
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            Referer: 'https://www.wildberries.ru/',
+            Origin: 'https://www.wildberries.ru',
+          },
+        });
+        clearTimeout(timer);
+        anyResponse = true;
+        lastHttpStatus = response.status;
+
+        if (response.status === 403 || response.status === 429) {
+          anyAntibot = true;
+          lastErrorReason =
+            response.status === 403
+              ? 'Антибот WB (HTTP 403) блокирует поиск по названию с облачных IP.'
+              : 'Wildberries ограничил частоту запросов (HTTP 429).';
+          // Both search.wb.ru & u-search share IP rate-limiting; if 403 on v9 try v18 once, stop on 429
+          if (response.status === 429) break;
+          continue;
+        }
+
+        if (!response.ok) {
+          lastErrorReason = `Wildberries вернул HTTP ${response.status}.`;
+          continue;
+        }
+
+        const data = (await response.json()) as WbResponse;
+        const products = data.data?.products ?? data.products ?? [];
+        const normalized: RawMarketplaceOffer[] = [];
+
+        for (const item of products.slice(0, Math.max(1, Math.min(ctx.limit, 20)))) {
+          const sku = item.id ? String(item.id) : '';
+          if (!sku || !item.name) continue;
+
+          const sizePrice = item.sizes?.[0]?.price;
+          const saleKopecks = sizePrice?.product ?? sizePrice?.total ?? item.salePriceU ?? item.priceU ?? 0;
+          const oldKopecks = sizePrice?.basic ?? item.priceU ?? 0;
+          const price = Math.round(saleKopecks / 100);
+          if (price <= 0) continue;
+
+          const oldPrice = oldKopecks > saleKopecks ? Math.round(oldKopecks / 100) : null;
+          const deliveryHours = Math.max(12, Math.round((item.time1 ?? 24) + (item.time2 ?? 18)));
+          const rawRating = item.reviewRating ?? item.rating ?? 0;
+          const images = buildWbImageUrls(sku);
+
+          normalized.push({
+            marketplace: 'wildberries',
+            platform_name: 'Wildberries',
+            brand_color: '#CB11AB',
+            sku,
+            title: String(item.name).trim(),
+            brand: String(item.brand ?? '').trim(),
+            price,
+            old_price: oldPrice,
+            price_display: `${price.toLocaleString('ru-RU')} ₽`,
+            currency: 'RUB',
+            rating: Number(Math.max(0, Math.min(5, rawRating)).toFixed(1)),
+            reviews_count: Math.max(0, Math.trunc(item.feedbacks ?? 0)),
+            delivery_hours: deliveryHours,
+            delivery_text: formatDeliveryText(deliveryHours),
+            url: sanitizeExternalMarketplaceUrl(
+              `https://www.wildberries.ru/catalog/${sku}/detail.aspx`,
+              ['www.wildberries.ru', 'wildberries.ru'],
+            ),
+            image_url: images.thumb,
+            image_big_url: images.big,
+            in_stock: (item.totalQuantity ?? 1) > 0,
+            seller: String(item.supplier ?? 'Wildberries Seller').trim(),
+            source_note: 'Прямой парсинг WB search API',
+          });
+        }
+
+        const latencyMs = Date.now() - started;
         return {
-          offers: [],
+          offers: normalized,
           status: {
             marketplace: 'wildberries',
             label: this.label,
-            state: response.status === 403 || response.status === 429 ? 'antibot_blocked' : 'http_error',
-            offers_count: 0,
-            live_offers_count: 0,
+            state: normalized.length > 0 ? 'ok' : 'http_error',
+            offers_count: normalized.length,
+            live_offers_count: normalized.length,
             latency_ms: latencyMs,
             http_status: response.status,
             message:
-              response.status === 403
-                ? 'search.wb.ru вернул HTTP 403 (антибот WB блокирует поиск по ключевым словам с облачных IP). Вставьте реальный артикул или ссылку WB (wbbasket.ru работает напрямую) либо запустите Python-бэкенд локально.'
-                : response.status === 429
-                  ? 'Wildberries ограничил частоту запросов (HTTP 429). Повторите попытку чуть позже.'
-                  : `Wildberries вернул статус HTTP ${response.status}.`,
+              normalized.length > 0
+                ? `Напрямую получено ${normalized.length} реальных офферов с изображениями (dest=${safeDest}).`
+                : 'WB search API ответил HTTP 200, но товары по запросу не найдены.',
             checked_at: checkedAt,
-            endpoint_hint: this.endpointHint,
+            endpoint_hint: new URL(url).hostname,
             proxy_used: false,
+            started: true,
+            response_received: true,
+            blocked_by_antibot: false,
+            timed_out: false,
+            runtime_available: true,
+            error_reason: normalized.length > 0 ? undefined : 'Пустая выдача WB search API.',
           },
         };
+      } catch (err) {
+        clearTimeout(timer);
+        const isTimeout = err instanceof Error && err.name === 'AbortError';
+        if (isTimeout) anyTimeout = true;
+        lastErrorReason = isTimeout
+          ? `Таймаут WB API (${perAttemptMs} мс).`
+          : `Сетевая ошибка WB API: ${err instanceof Error ? err.message : 'fetch failed'}.`;
       }
-
-      const data = (await response.json()) as WbResponse;
-      const products = data.data?.products ?? data.products ?? [];
-      const normalized: RawMarketplaceOffer[] = [];
-
-      for (const item of products.slice(0, Math.max(1, Math.min(ctx.limit, 20)))) {
-        const sku = item.id ? String(item.id) : '';
-        if (!sku || !item.name) continue;
-
-        const sizePrice = item.sizes?.[0]?.price;
-        const saleKopecks = sizePrice?.product ?? sizePrice?.total ?? item.salePriceU ?? item.priceU ?? 0;
-        const oldKopecks = sizePrice?.basic ?? item.priceU ?? 0;
-        const price = Math.round(saleKopecks / 100);
-        if (price <= 0) continue;
-
-        const oldPrice = oldKopecks > saleKopecks ? Math.round(oldKopecks / 100) : null;
-        const deliveryHours = Math.max(12, Math.round((item.time1 ?? 24) + (item.time2 ?? 18)));
-        const rawRating = item.reviewRating ?? item.rating ?? 0;
-        const images = buildWbImageUrls(sku);
-
-        normalized.push({
-          marketplace: 'wildberries',
-          sku,
-          title: String(item.name).trim(),
-          brand: String(item.brand ?? '').trim(),
-          price,
-          old_price: oldPrice,
-          currency: 'RUB',
-          rating: Number(Math.max(0, Math.min(5, rawRating)).toFixed(1)),
-          reviews_count: Math.max(0, Math.trunc(item.feedbacks ?? 0)),
-          delivery_hours: deliveryHours,
-          delivery_text: formatDeliveryText(deliveryHours),
-          url: sanitizeExternalMarketplaceUrl(
-            `https://www.wildberries.ru/catalog/${sku}/detail.aspx`,
-            ['www.wildberries.ru', 'wildberries.ru'],
-          ),
-          image_url: images.thumb,
-          image_big_url: images.big,
-          in_stock: (item.totalQuantity ?? 1) > 0,
-          seller: String(item.supplier ?? 'Wildberries Seller').trim(),
-          source_note: 'WB live search.wb.ru',
-        });
-      }
-
-      return {
-        offers: normalized,
-        status: {
-          marketplace: 'wildberries',
-          label: this.label,
-          state: 'ok',
-          offers_count: normalized.length,
-          live_offers_count: normalized.length,
-          latency_ms: latencyMs,
-          http_status: response.status,
-          message: `Получено ${normalized.length} реальных офферов с изображениями (dest=${safeDest}).`,
-          checked_at: checkedAt,
-          endpoint_hint: this.endpointHint,
-          proxy_used: false,
-        },
-      };
-    } catch (err) {
-      clearTimeout(timer);
-      const latencyMs = Date.now() - started;
-      const isTimeout = err instanceof Error && err.name === 'AbortError';
-      const detail = err instanceof Error ? err.message : 'Network error';
-
-      return {
-        offers: [],
-        status: {
-          marketplace: 'wildberries',
-          label: this.label,
-          state: isTimeout ? 'timeout' : 'error',
-          offers_count: 0,
-          live_offers_count: 0,
-          latency_ms: latencyMs,
-          http_status: null,
-          message: isTimeout
-            ? `Таймаут WB API (${timeoutMs} мс).`
-            : `Сетевая ошибка WB API: ${detail}.`,
-          checked_at: checkedAt,
-          endpoint_hint: this.endpointHint,
-          proxy_used: false,
-        },
-      };
     }
+
+    const latencyMs = Date.now() - started;
+    const state = anyAntibot ? 'antibot_blocked' : anyTimeout ? 'timeout' : lastHttpStatus ? 'http_error' : 'error';
+    const proxyHint = proxyConfigured
+      ? ' (прокси задан, для прямого обхода WB нужен локальный HTTP-агент или Playwright)'
+      : '';
+
+    return {
+      offers: [],
+      status: {
+        marketplace: 'wildberries',
+        label: this.label,
+        state,
+        offers_count: 0,
+        live_offers_count: 0,
+        latency_ms: latencyMs,
+        http_status: lastHttpStatus,
+        message: anyAntibot
+          ? `${lastErrorReason} Поиск по названию выполняется через резервный метапоиск; прямые артикулы/ссылки WB работают без ограничений${proxyHint}.`
+          : lastErrorReason || 'Не удалось получить выдачу Wildberries.',
+        checked_at: checkedAt,
+        endpoint_hint: this.endpointHint,
+        proxy_used: false,
+        started: true,
+        response_received: anyResponse,
+        blocked_by_antibot: anyAntibot,
+        timed_out: anyTimeout,
+        runtime_available: true,
+        error_reason: lastErrorReason || 'Wildberries недоступен с текущего IP.',
+      },
+    };
   }
 }

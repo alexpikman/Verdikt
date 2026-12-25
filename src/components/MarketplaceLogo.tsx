@@ -88,6 +88,8 @@ function resolvePalette(marketplace: string, brandColor?: string) {
   if (m === 'ozon') return KNOWN_COLOR_CLASSES['#005BFF'];
   if (m === 'yandex_market' || m.includes('yandex')) return KNOWN_COLOR_CLASSES['#EAB308'];
   if (m.includes('dns')) return KNOWN_COLOR_CLASSES['#F97316'];
+  if (m.includes('mvideo') || m.includes('м.видео') || m.includes('мвидео')) return KNOWN_COLOR_CLASSES['#DC2626'];
+  if (m.includes('citilink') || m.includes('ситилинк')) return KNOWN_COLOR_CLASSES['#F97316'];
   if (m.includes('avito') || m.includes('авито')) return KNOWN_COLOR_CLASSES['#0EA5E9'];
   if (m.includes('otzovik') || m.includes('отзовик') || m.includes('2gis') || m.includes('домклик') || m.includes('kwork')) {
     return KNOWN_COLOR_CLASSES['#16A34A'];
@@ -159,6 +161,48 @@ export function MarketplaceLogo({
           <path d="M8.5 22V10.5h3.2l4.3 6.8 4.3-6.8h3.2V22h-3.1v-6.3L16 22l-4.4-6.3V22H8.5Z" fill="#111827" />
         </svg>
         {!compact && <span className="text-xs font-bold text-[#B45309] dark:text-[#FBBF24]">Я.Маркет</span>}
+      </span>
+    );
+  }
+
+  if (key === 'dns') {
+    return (
+      <span className="inline-flex items-center gap-2 whitespace-nowrap shrink-0">
+        <svg width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true" className="shrink-0">
+          <rect width="32" height="32" rx="8" fill="#F97316" />
+          <text x="16" y="20" textAnchor="middle" fill="#FFFFFF" fontSize="10.5" fontWeight="800" fontFamily="Manrope, sans-serif">
+            DNS
+          </text>
+        </svg>
+        {!compact && <span className="text-xs font-bold text-[#C2410C] dark:text-[#FB923C]">DNS</span>}
+      </span>
+    );
+  }
+
+  if (key === 'mvideo') {
+    return (
+      <span className="inline-flex items-center gap-2 whitespace-nowrap shrink-0">
+        <svg width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true" className="shrink-0">
+          <rect width="32" height="32" rx="8" fill="#DC2626" />
+          <text x="16" y="20.5" textAnchor="middle" fill="#FFFFFF" fontSize="12" fontWeight="800" fontFamily="Manrope, sans-serif">
+            МВ
+          </text>
+        </svg>
+        {!compact && <span className="text-xs font-bold text-[#B91C1C] dark:text-[#F87171]">М.Видео</span>}
+      </span>
+    );
+  }
+
+  if (key === 'citilink') {
+    return (
+      <span className="inline-flex items-center gap-2 whitespace-nowrap shrink-0">
+        <svg width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true" className="shrink-0">
+          <rect width="32" height="32" rx="8" fill="#EA580C" />
+          <text x="16" y="20.5" textAnchor="middle" fill="#FFFFFF" fontSize="11.5" fontWeight="800" fontFamily="Manrope, sans-serif">
+            CL
+          </text>
+        </svg>
+        {!compact && <span className="text-xs font-bold text-[#C2410C] dark:text-[#FB923C]">Ситилинк</span>}
       </span>
     );
   }

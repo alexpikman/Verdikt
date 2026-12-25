@@ -93,6 +93,12 @@ export class YandexMarketAdapter extends BaseAdapter {
             checked_at: checkedAt,
             endpoint_hint: this.endpointHint,
             proxy_used: false,
+            started: true,
+            response_received: true,
+            blocked_by_antibot: true,
+            timed_out: false,
+            runtime_available: true,
+            error_reason: 'Яндекс Маркет вернул SmartCaptcha («Вы не робот?»).',
           },
         };
       }
@@ -112,6 +118,12 @@ export class YandexMarketAdapter extends BaseAdapter {
             checked_at: checkedAt,
             endpoint_hint: this.endpointHint,
             proxy_used: false,
+            started: true,
+            response_received: true,
+            blocked_by_antibot: response.status === 403 || response.status === 429,
+            timed_out: false,
+            runtime_available: true,
+            error_reason: `HTTP ${response.status} от market.yandex.ru.`,
           },
         };
       }
@@ -212,12 +224,21 @@ export class YandexMarketAdapter extends BaseAdapter {
           checked_at: checkedAt,
           endpoint_hint: this.endpointHint,
           proxy_used: false,
+          started: true,
+          response_received: true,
+          blocked_by_antibot: false,
+          timed_out: false,
+          runtime_available: true,
+          error_reason: offers.length > 0 ? undefined : 'Структура SSR выдачи не содержит товаров.',
         },
       };
     } catch (err) {
       clearTimeout(timer);
       const latencyMs = Date.now() - started;
       const isTimeout = err instanceof Error && err.name === 'AbortError';
+      const errMsg = isTimeout
+        ? `Таймаут Яндекс Маркета (${timeoutMs} мс).`
+        : `Сетевая ошибка Яндекс Маркета: ${err instanceof Error ? err.message : 'fetch failed'}.`;
       return {
         offers: [],
         status: {
@@ -228,12 +249,16 @@ export class YandexMarketAdapter extends BaseAdapter {
           live_offers_count: 0,
           latency_ms: latencyMs,
           http_status: null,
-          message: isTimeout
-            ? `Таймаут Яндекс Маркета (${timeoutMs} мс).`
-            : `Сетевая ошибка Яндекс Маркета: ${err instanceof Error ? err.message : 'fetch failed'}.`,
+          message: errMsg,
           checked_at: checkedAt,
           endpoint_hint: this.endpointHint,
           proxy_used: false,
+          started: true,
+          response_received: false,
+          blocked_by_antibot: false,
+          timed_out: isTimeout,
+          runtime_available: true,
+          error_reason: errMsg,
         },
       };
     }

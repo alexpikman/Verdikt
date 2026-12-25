@@ -148,6 +148,13 @@ export interface AdapterStatus {
   checked_at: string;
   endpoint_hint: string;
   proxy_used: boolean;
+  started?: boolean;
+  response_received?: boolean;
+  blocked_by_antibot?: boolean;
+  timed_out?: boolean;
+  runtime_available?: boolean;
+  error_reason?: string;
+  enabled_in_registry?: boolean;
 }
 
 export interface CompareResponse {

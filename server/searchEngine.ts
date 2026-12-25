@@ -45,13 +45,17 @@ export function buildDeterministicVerdict(params: {
       takeaways.push(`Разброс цен в выдаче: ${diff.toLocaleString('ru-RU')} ₽`);
     }
   }
+  const distinctStores = new Set(params.offers.map((o) => o.platform_name ?? o.marketplace));
+  if (distinctStores.size > 1) {
+    takeaways.unshift(`Охвачено площадок: ${distinctStores.size} (${Array.from(distinctStores).slice(0, 5).join(', ')})`);
+  }
   if (params.reviewInsights.length > 0) {
     takeaways.push(`Найдено ${params.reviewInsights.length} реальных страниц отзывов на Отзовике`);
   }
 
   return {
     headline: cheapest
-      ? `Найдено ${params.offers.length} реальных предложений по «${params.query}»: минимум от ${cheapest.price.toLocaleString('ru-RU')} ₽.`
+      ? `Найдено ${params.offers.length} реальных предложений (${distinctStores.size} площ.) по «${params.query}»: минимум от ${cheapest.price.toLocaleString('ru-RU')} ₽.`
       : params.reviewInsights.length > 0
         ? `Найдено ${params.reviewInsights.length} реальных страниц отзывов по «${params.query}» на Отзовике.`
         : `По запросу «${params.query}» прямые источники не вернули предложений.`,
@@ -95,6 +99,10 @@ function mapDomainToMarketplaceId(domain: string, fallbackName: string): string 
   if (d.includes('wildberries')) return 'wildberries';
   if (d.includes('ozon')) return 'ozon';
   if (d.includes('yandex') && d.includes('market')) return 'yandex_market';
+  if (d.includes('dns-shop')) return 'dns';
+  if (d.includes('mvideo')) return 'mvideo';
+  if (d.includes('citilink')) return 'citilink';
+  if (d.includes('avito')) return 'avito';
   return fallbackName
     .toLowerCase()
     .replace(/[^a-z0-9а-яё]+/gi, '_')
@@ -168,6 +176,7 @@ export interface WebSearchResult {
   reviewInsights: ReviewInsight[];
   groundedSources: GroundedSource[];
   status: AdapterStatus;
+  coverageByMarketplace: Record<string, number>;
 }
 
 export async function runGroundedMetaSearch(params: {
@@ -179,6 +188,36 @@ export async function runGroundedMetaSearch(params: {
 }): Promise<WebSearchResult> {
   const started = Date.now();
   const checkedAt = new Date().toISOString();
+
+  if (!process.env.GEMINI_API_KEY) {
+    return {
+      offers: [],
+      verdict: null,
+      reviewInsights: [],
+      groundedSources: [],
+      coverageByMarketplace: {},
+      status: {
+        marketplace: 'gemini_search',
+        label: 'Живой метапоиск (Google Search)',
+        state: 'not_configured',
+        offers_count: 0,
+        live_offers_count: 0,
+        latency_ms: 0,
+        http_status: null,
+        message: 'GEMINI_API_KEY не задан — мультиплощадочный метапоиск отключён.',
+        checked_at: checkedAt,
+        endpoint_hint: 'google_search grounding (server-side)',
+        proxy_used: false,
+        started: false,
+        response_received: false,
+        blocked_by_antibot: false,
+        timed_out: false,
+        runtime_available: false,
+        error_reason: 'Не задан GEMINI_API_KEY в окружении сервера.',
+      },
+    };
+  }
+
   const ai = getAiClient();
 
   const marketSources = params.sources.filter((s) => s.source_type !== 'reviews');
@@ -190,33 +229,39 @@ export async function runGroundedMetaSearch(params: {
   const reviewListText = reviewSources
     .map((s) => `- ${s.name} (${s.domain})`)
     .join('\n');
+  const maxOffers = Math.min(16, Math.max(8, params.limit));
 
-  const systemInstruction = `Ты — аналитический движок платформы Verdikt, который ищет ТОЛЬКО РЕАЛЬНЫЕ предложения, цены, рейтинги и отзывы через Google Search.
+  const systemInstruction = `Ты — аналитический движок мультиплощадочного агрегатора Verdikt, который ищет ТОЛЬКО РЕАЛЬНЫЕ предложения, цены, рейтинги и отзывы через Google Search.
 СТРОГИЕ ПРАВИЛА:
 1. Никогда не выдумывай несуществующие цены, артикулы, ссылки или оценки. Если точная цена не найдена, ставь price: 0 и честно указывай это в price_display.
-2. Все ссылки (url, reviews_url) должны быть реальными страницами, найденными в поиске.
-3. Обязательно ищи независимые отзывы на сайтах-отзовиках (otzovik.com, irecommend.ru, Яндекс Карты, 2GIS и указанных ниже).
-4. Оценивай признаки накрутки/фейковых отзывов (подозрительная однородность 5★, расхождение между рейтингом на площадке и на независимом отзовике, общие шаблонные фразы без деталей эксплуатации, всплеск свежих отзывов).
-5. Верни СТРОГО один JSON-объект (без лишнего текста вне JSON) в указанном формате.`;
+2. Поле url ОБЯЗАТЕЛЬНО должно быть реальной прямой ссылкой на найденную страницу конкретного магазина (НЕ подменяй ссылки другими площадками и НЕ выдумывай URL). Если реальной ссылки нет — НЕ включай предложение.
+3. ОБЯЗАТЕЛЬНАЯ МУЛЬТИПЛОЩАДОЧНОСТЬ:
+   - Не ограничивайся Яндекс Маркетом!
+   - Проверяй через поиск предложения на ВСЕХ включённых площадках из списка администратора (особенно Wildberries, Ozon, Яндекс Маркет, DNS, М.Видео, Ситилинк), а ТАКЖЕ добавляй другие реальные интернет-магазины, найденные в Google Search (например, restore:, BigGeek, Холодильник.ру, Онлайн Трейд, Технопарк и др.).
+   - Старайся вернуть не более 2 предложений от одной площадки, пока не охвачены остальные доступные магазины.
+   - Цель — минимум 4–6 РАЗНЫХ площадок в одном ответе (если они реально найдены в поиске).
+4. Обязательно ищи независимые отзывы на сайтах-отзовиках (otzovik.com, irecommend.ru, Яндекс Карты, 2GIS и указанных ниже).
+5. Оценивай признаки накрутки/фейковых отзывов (подозрительная однородность 5★, расхождение с независимым отзовиком, шаблонные фразы без деталей эксплуатации).
+6. Верни СТРОГО один JSON-объект (без лишнего текста вне JSON).`;
 
   const prompt = `Категория: ${params.category.name} (${params.category.description})
 Запрос пользователя: "${params.query}"
 Регион / город: ${params.city}
 
-Целевые площадки из реестра администратора:
-${sourceListText || '- любые крупные площадки РФ'}
+Активные площадки из реестра администратора (обязательно постарайся найти реальные предложения на КАЖДОЙ из них, плюс добавляй другие реальные магазины из Google Search):
+${sourceListText || '- Яндекс Маркет, Wildberries, Ozon, DNS, М.Видео, Ситилинк и другие реальные магазины РФ'}
 
 Сайты для проверки реальных отзывов и репутации:
 ${reviewListText || '- otzovik.com, irecommend.ru, yandex.ru/maps, 2gis.ru'}
 
-Найди до ${Math.min(10, Math.max(4, params.limit))} реальных актуальных предложений по этому запросу с разных площадок, сравни их цены, сроки доставки/оказания, рейтинги и отзывы, найди реальные страницы отзывов (особенно на отзовиках) и сформируй итоговый вердикт «где лучше и дешевле».
+Собери до ${maxOffers} реальных актуальных предложений с МАКСИМАЛЬНО РАЗНЫХ площадок (избегай дублей одного и того же магазина; максимум 2 карточки с одной площадки), сравни их цены, сроки, рейтинги и отзывы, найди реальные страницы отзывов и сформируй итоговый вердикт «где лучше и дешевле».
 
 Формат JSON:
 {
   "offers": [
     {
-      "platform_name": "Название площадки (например Wildberries, Ozon, Яндекс Маркет, DNS, Авито, Профи.ру)",
-      "domain": "wildberries.ru",
+      "platform_name": "Точное название магазина из ссылки (Wildberries, Ozon, Яндекс Маркет, DNS, М.Видео, Ситилинк и т.д.)",
+      "domain": "точный домен из url (например wildberries.ru, ozon.ru, dns-shop.ru, mvideo.ru, citilink.ru)",
       "sku": "артикул или slug если найден, иначе пусто",
       "title": "Точное название товара / услуги / объекта",
       "brand": "Бренд или исполнитель",
@@ -229,7 +274,7 @@ ${reviewListText || '- otzovik.com, irecommend.ru, yandex.ru/maps, 2gis.ru'}
       "delivery_text": "2 дня / по договорённости",
       "url": "https://реальная-ссылка-на-предложение",
       "reviews_url": "https://реальная-ссылка-на-отзывы-если-найдена",
-      "seller": "Продавец / компания / застройщик",
+      "seller": "Продавец / компания",
       "pros": ["короткий плюс 1", "короткий плюс 2"],
       "cons": ["короткий минус 1"],
       "trust_score": 78,
@@ -239,7 +284,7 @@ ${reviewListText || '- otzovik.com, irecommend.ru, yandex.ru/maps, 2gis.ru'}
   ],
   "review_insights": [
     {
-      "source_name": "Отзовик / Irecommend / Яндекс Карты / 2ГИС / Wildberries",
+      "source_name": "Отзовик / Irecommend / Яндекс Карты / 2ГИС",
       "domain": "otzovik.com",
       "url": "https://реальная-ссылка-на-страницу-отзывов",
       "rating_text": "4.2 / 5 (45 отзывов)",
@@ -302,60 +347,76 @@ ${reviewListText || '- otzovik.com, irecommend.ru, yandex.ru/maps, 2gis.ru'}
         : null,
       reviewInsights: [],
       groundedSources: citations,
+      coverageByMarketplace: {},
       status: {
         marketplace: 'gemini_search',
-        label: 'Живой метапоиск Verdikt',
+        label: 'Живой метапоиск (Google Search)',
         state: 'http_error',
         offers_count: 0,
         live_offers_count: 0,
         latency_ms: latencyMs,
-        http_status: null,
+        http_status: 200,
         message: 'Не удалось разобрать структурированные предложения из ответа поиска. Попробуйте уточнить запрос.',
         checked_at: checkedAt,
         endpoint_hint: 'google_search grounding (server-side)',
         proxy_used: false,
+        started: true,
+        response_received: true,
+        blocked_by_antibot: false,
+        timed_out: false,
+        runtime_available: true,
+        error_reason: rawText ? 'Некорректный JSON в ответе Gemini Search.' : 'Пустой ответ Gemini Search.',
       },
     };
   }
 
   const sourceColorByDomain = new Map<string, string>();
+  const sourceNameByDomain = new Map<string, string>();
   for (const s of params.sources) {
-    sourceColorByDomain.set(s.domain.toLowerCase(), s.brand_color);
+    const key = s.domain.toLowerCase().replace(/^www\./, '');
+    sourceColorByDomain.set(key, s.brand_color);
+    sourceNameByDomain.set(key, s.name);
   }
 
   const rawOffersList = Array.isArray(parsed.offers) ? parsed.offers : [];
   const offers: RawMarketplaceOffer[] = [];
+  const coverageByMarketplace: Record<string, number> = {};
 
   for (let i = 0; i < rawOffersList.length; i += 1) {
     const item = rawOffersList[i] as Record<string, unknown>;
-    const url = safeHttpUrl(item.url) ?? citations[i]?.url ?? null;
+    // NEVER substitute an unrelated citation URL by array index!
+    const url = safeHttpUrl(item.url);
     if (!url) continue;
 
-    let domain = typeof item.domain === 'string' ? item.domain.toLowerCase() : '';
-    if (!domain) {
-      try {
-        domain = new URL(url).hostname.replace(/^www\./, '').toLowerCase();
-      } catch {
-        domain = 'web';
-      }
+    let domain = '';
+    try {
+      domain = new URL(url).hostname.replace(/^www\./, '').toLowerCase();
+    } catch {
+      continue;
     }
 
-    const platformName =
-      typeof item.platform_name === 'string' && item.platform_name.trim()
-        ? item.platform_name.trim()
-        : domain;
-    const marketplaceId = mapDomainToMarketplaceId(domain, platformName);
-
-    // Resolve real color from Admin registry
+    // Prefer registry display name when domain matches an admin-configured store
+    let registryName: string | undefined;
     let brandColor = sourceColorByDomain.get(domain);
     if (!brandColor) {
       for (const [regDomain, col] of sourceColorByDomain.entries()) {
-        if (domain.includes(regDomain) || regDomain.includes(domain)) {
+        if (domain === regDomain || domain.endsWith(`.${regDomain}`) || regDomain.endsWith(`.${domain}`)) {
           brandColor = col;
+          registryName = sourceNameByDomain.get(regDomain);
           break;
         }
       }
+    } else {
+      registryName = sourceNameByDomain.get(domain);
     }
+
+    const platformName =
+      registryName ??
+      (typeof item.platform_name === 'string' && item.platform_name.trim()
+        ? item.platform_name.trim()
+        : domain);
+    const marketplaceId = mapDomainToMarketplaceId(domain, platformName);
+    coverageByMarketplace[marketplaceId] = (coverageByMarketplace[marketplaceId] ?? 0) + 1;
 
     // Extract real WB image thumbnails if link is a Wildberries product page
     const wbSkusFromUrl = extractWbSkus(url);
@@ -483,23 +544,41 @@ ${reviewListText || '- otzovik.com, irecommend.ru, yandex.ru/maps, 2gis.ru'}
       }
     : null;
 
+  const storeCount = Object.keys(coverageByMarketplace).length;
+  const coverageText =
+    storeCount > 0
+      ? Object.entries(coverageByMarketplace)
+          .map(([mp, count]) => `${mp}: ${count}`)
+          .join(', ')
+      : '';
+
   return {
     offers,
     verdict,
     reviewInsights,
     groundedSources: citations,
+    coverageByMarketplace,
     status: {
       marketplace: 'gemini_search',
-      label: 'Живой метапоиск Verdikt',
+      label: 'Живой метапоиск (Google Search)',
       state: offers.length > 0 ? 'ok' : 'http_error',
       offers_count: offers.length,
       live_offers_count: offers.length,
       latency_ms: latencyMs,
       http_status: 200,
-      message: `Найдено ${offers.length} реальных предложений, ${reviewInsights.length} источников отзывов и ${citations.length} проверенных ссылок.`,
+      message:
+        offers.length > 0
+          ? `Найдено ${offers.length} предложений с ${storeCount} площ. (${coverageText}), ${reviewInsights.length} обзоров отзывов и ${citations.length} ссылок.`
+          : `Ответ получен, но реальных предложений с валидными URL не найдено (${citations.length} ссылок).`,
       checked_at: checkedAt,
       endpoint_hint: 'Google Search Grounding + анализ отзывов',
       proxy_used: false,
+      started: true,
+      response_received: true,
+      blocked_by_antibot: false,
+      timed_out: false,
+      runtime_available: true,
+      error_reason: offers.length > 0 ? undefined : 'Ответ не содержал карточек с валидными URL магазинов.',
     },
   };
 }

@@ -40,6 +40,10 @@ export function marketplaceLabel(id: MarketplaceId, fallbackName?: string): stri
   if (key === 'wildberries') return 'Wildberries';
   if (key === 'ozon') return 'Ozon';
   if (key === 'yandex_market') return 'Яндекс Маркет';
+  if (key === 'dns') return 'DNS';
+  if (key === 'mvideo') return 'М.Видео';
+  if (key === 'citilink') return 'Ситилинк';
+  if (key === 'avito') return 'Авито';
   return id;
 }
 
@@ -48,6 +52,10 @@ export function marketplaceShort(id: MarketplaceId): string {
   if (key === 'wildberries') return 'WB';
   if (key === 'ozon') return 'OZON';
   if (key === 'yandex_market') return 'YM';
+  if (key === 'dns') return 'DNS';
+  if (key === 'mvideo') return 'МВ';
+  if (key === 'citilink') return 'CL';
+  if (key === 'avito') return 'AV';
   return id.slice(0, 6).toUpperCase();
 }
 
@@ -56,6 +64,8 @@ export function marketplaceTextColor(id: MarketplaceId): string {
   if (key === 'wildberries') return 'text-[#A20E8A] dark:text-[#E879F9]';
   if (key === 'ozon') return 'text-[#005BFF] dark:text-[#60A5FA]';
   if (key === 'yandex_market') return 'text-[#B45309] dark:text-[#FBBF24]';
+  if (key === 'dns' || key === 'citilink') return 'text-[#C2410C] dark:text-[#FB923C]';
+  if (key === 'mvideo') return 'text-[#B91C1C] dark:text-[#F87171]';
   return 'text-[#0F766E] dark:text-[#2DD4BF]';
 }
 
