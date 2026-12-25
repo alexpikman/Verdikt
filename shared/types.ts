@@ -20,6 +20,7 @@ export interface CategoryRecord {
   accent_color: string;
   sort_order: number;
   is_default: boolean;
+  enabled: boolean;
 }
 
 export interface SourceRecord {
