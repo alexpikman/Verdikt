@@ -47,7 +47,7 @@ const ADMIN_COOKIE = 'verdikt_admin';
 const ADMIN_SESSION_TTL_SECONDS = 8 * 60 * 60;
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'admin';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
-const ADMIN_SESSION_SECRET = process.env.ADMIN_SESSION_SECRET || ADMIN_PASSWORD || randomBytes(32).toString('hex');
+const ADMIN_SESSION_SECRET = process.env.ADMIN_SESSION_SECRET || randomBytes(32).toString('hex');
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
 
 function constantTimeEqual(left: string, right: string): boolean {
