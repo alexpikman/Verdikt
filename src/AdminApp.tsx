@@ -3,7 +3,7 @@ import { ArrowLeft, KeyRound, LockKeyhole, LogOut, Settings2, Code2 } from 'luci
 import type { AdapterStatus, CategoryRecord, SourceRecord } from '../shared/types';
 import { AdminConsoleView } from './components/AdminConsoleView';
 import { PythonBlueprintView } from './components/PythonBlueprintView';
-import { readSearchSettings, writeSearchSettings, type SearchSettings } from './lib/searchSettings';
+import { DEFAULT_SEARCH_SETTINGS, type SearchSettings } from '../shared/settings';
 
 type AdminSection = 'settings' | 'blueprints';
 
@@ -26,12 +26,12 @@ export default function AdminApp() {
       return [];
     }
   });
-  const [settings, setSettings] = useState<SearchSettings>(() => readSearchSettings());
+  const [settings, setSettings] = useState<SearchSettings>(DEFAULT_SEARCH_SETTINGS);
+  const [savingSettings, setSavingSettings] = useState(false);
 
   const updateSettings = (patch: Partial<SearchSettings>) => {
     setSettings((current) => {
       const next = { ...current, ...patch };
-      writeSearchSettings(next);
       return next;
     });
   };
@@ -40,6 +40,7 @@ export default function AdminApp() {
     const [categoriesResponse, sourcesResponse] = await Promise.all([
       fetch('/api/admin/categories', { credentials: 'same-origin' }),
       fetch('/api/admin/sources', { credentials: 'same-origin' }),
+      fetch('/api/admin/settings', { credentials: 'same-origin' }),
     ]);
     if (categoriesResponse.status === 401 || sourcesResponse.status === 401) {
       setAuthenticated(false);
@@ -50,9 +51,31 @@ export default function AdminApp() {
     }
     const categoryData = (await categoriesResponse.json()) as { categories?: CategoryRecord[] };
     const sourceData = (await sourcesResponse.json()) as { sources?: SourceRecord[] };
+    const settingsData = (await settingsResponse.json()) as { settings?: SearchSettings };
     setCategories(categoryData.categories ?? []);
     setSources(sourceData.sources ?? []);
+    if (settingsData.settings) setSettings(settingsData.settings);
   }, []);
+
+  const handleSaveSettings = async () => {
+    setSavingSettings(true);
+    setLoginError('');
+    try {
+      const response = await fetch('/api/admin/settings', {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(settings),
+      });
+      const data = (await response.json().catch(() => ({}))) as { settings?: SearchSettings; error?: string };
+      if (!response.ok) throw new Error(data.error ?? 'Не удалось сохранить системные настройки.');
+      if (data.settings) setSettings(data.settings);
+    } catch (error) {
+      setLoginError(error instanceof Error ? error.message : 'Ошибка сохранения настроек');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
 
   const checkSession = useCallback(async () => {
     setChecking(true);
@@ -163,7 +186,7 @@ export default function AdminApp() {
         </nav>
         {loginError && <p role="alert" className="text-xs text-red-600">{loginError}</p>}
         {section === 'settings' ? (
-          <AdminConsoleView categories={categories} sources={sources} onRefreshRegistry={refreshRegistry} dest={settings.dest} onDestChange={(value) => updateSettings({ dest: value })} minSimilarity={settings.minSimilarity} onMinSimilarityChange={(value) => updateSettings({ minSimilarity: value })} limit={settings.limit} onLimitChange={(value) => updateSettings({ limit: value })} adapterStatuses={adapterStatuses} weights={settings.weights} onWeightsChange={(value) => updateSettings({ weights: value })} />
+          <AdminConsoleView categories={categories} sources={sources} onRefreshRegistry={refreshRegistry} dest={settings.dest} onDestChange={(value) => updateSettings({ dest: value })} minSimilarity={settings.minSimilarity} onMinSimilarityChange={(value) => updateSettings({ minSimilarity: value })} limit={settings.limit} onLimitChange={(value) => updateSettings({ limit: value })} adapterStatuses={adapterStatuses} weights={settings.weights} onWeightsChange={(value) => updateSettings({ weights: value })} onSaveSettings={handleSaveSettings} savingSettings={savingSettings} />
         ) : <PythonBlueprintView />}
       </main>
     </div>
