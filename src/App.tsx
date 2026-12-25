@@ -67,11 +67,11 @@ export default function App() {
 
   // Search & scoring state
   const [query, setQuery] = useState<string>('');
-  const [dest, setDest] = useState<number>(() => readSearchSettings().dest);
+  const [dest] = useState<number>(() => readSearchSettings().dest);
   const [proxyUrl] = useState<string>(() => readSearchSettings().proxyUrl);
-  const [minSimilarity, setMinSimilarity] = useState<number>(() => readSearchSettings().minSimilarity);
+  const [minSimilarity] = useState<number>(() => readSearchSettings().minSimilarity);
   const [limit] = useState<number>(() => readSearchSettings().limit);
-  const [weights, setWeights] = useState<ScoringWeights>(() => readSearchSettings().weights);
+  const [weights] = useState<ScoringWeights>(() => readSearchSettings().weights);
 
   // Active live comparison state
   const [currentRunId, setCurrentRunId] = useState<number | null>(null);
@@ -188,19 +188,12 @@ export default function App() {
         setActiveQueryLabel(data.query);
         setQuery(data.query);
         setActiveCategoryId(data.category_id || 'products');
-        setDest(data.dest);
-        setMinSimilarity(data.min_similarity);
         setOffers(data.offers);
         setVerdict(data.verdict ?? null);
         setReviewInsights(data.review_insights ?? []);
         setGroundedSources(data.grounded_sources ?? []);
         setFilteredOutCount(data.filtered_out_count ?? 0);
         setAdapterStatuses(data.adapter_statuses ?? []);
-        setWeights({
-          price: Math.round(data.weights_normalized.price * 100),
-          rating: Math.round(data.weights_normalized.rating * 100),
-          delivery: Math.round(data.weights_normalized.delivery * 100),
-        });
         if (switchToCompare) setActiveTab('compare');
         return data.offers;
       } catch (err) {
