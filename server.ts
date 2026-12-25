@@ -1,0 +1,618 @@
+import 'dotenv/config';
+import express from 'express';
+import fs from 'fs';
+import path from 'path';
+import { z } from 'zod';
+import { createServer as createViteServer } from 'vite';
+import type {
+  AdapterStatus,
+  BlueprintFileEntry,
+  GroundedSource,
+  MarketplaceId,
+  RawMarketplaceOffer,
+  ReviewInsight,
+  VerdictSummary,
+} from './shared/types';
+import { findRegionByDest } from './shared/regions';
+import {
+  createCategory,
+  createSource,
+  deleteCategory,
+  deleteSource,
+  getDbPath,
+  getRecentRuns,
+  getRunDetails,
+  getSkuHistory,
+  listCategories,
+  listSources,
+  purgeLegacyMockData,
+  rescoreRun,
+  saveSearchRun,
+  seedDefaultRegistryIfEmpty,
+  updateSource,
+} from './server/db';
+import { scoreOffers } from './server/matcher';
+import { extractWbSkus, WildberriesAdapter } from './server/adapters/wildberries';
+import { isAllowedImageUrl } from './server/adapters/base';
+import { analyzeReviewText, runGroundedMetaSearch } from './server/searchEngine';
+
+const app = express();
+const PORT = Number(process.env.PORT ?? 3000);
+
+app.use(express.json({ limit: '512kb' }));
+
+const wbAdapter = new WildberriesAdapter();
+
+const compareSchema = z.object({
+  query: z.string().trim().min(2, 'Введите минимум 2 символа, название товара или артикул WB').max(600),
+  category_id: z.string().trim().min(1).max(40).optional().default('products'),
+  limit: z.number().int().min(1).max(20).optional().default(10),
+  marketplaces: z.array(z.string().min(1).max(60)).optional(),
+  dest: z.number().int().min(-99999999).max(99999999).optional().default(-1257786),
+  proxy_url: z.string().max(300).optional(),
+  weights: z
+    .object({
+      price: z.number().min(0).max(100),
+      rating: z.number().min(0).max(100),
+      delivery: z.number().min(0).max(100),
+    })
+    .optional()
+    .default({ price: 50, rating: 30, delivery: 20 }),
+  min_similarity: z.number().min(0).max(100).optional().default(20),
+});
+
+const rescoreSchema = z.object({
+  weights: z.object({
+    price: z.number().min(0).max(100),
+    rating: z.number().min(0).max(100),
+    delivery: z.number().min(0).max(100),
+  }),
+});
+
+const reviewCheckSchema = z.object({
+  text: z.string().trim().min(15, 'Вставьте минимум 15 символов текста отзыва').max(5000),
+  product_context: z.string().trim().max(200).optional(),
+});
+
+const categoryCreateSchema = z.object({
+  id: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9_]{2,32}$/, 'ID должен состоять из латинских букв, цифр или _ (2-32 символа)'),
+  name: z.string().trim().min(2).max(48),
+  description: z.string().trim().max(200).optional().default(''),
+  accent_color: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .optional()
+    .default('#005BFF'),
+});
+
+const safeUrlTemplate = z
+  .string()
+  .trim()
+  .max(300)
+  .refine((val) => {
+    if (!val) return true;
+    try {
+      const sample = val.replaceAll('{query}', 'test');
+      const u = new URL(sample);
+      return u.protocol === 'https:' || u.protocol === 'http:';
+    } catch {
+      return false;
+    }
+  }, 'Шаблон ссылки должен начинаться с https:// или http://');
+
+const sourceCreateSchema = z.object({
+  name: z.string().trim().min(2).max(60),
+  domain: z.string().trim().min(3).max(120),
+  category_id: z.string().trim().min(1).max(40),
+  source_type: z.enum(['marketplace', 'reviews', 'classifier', 'aggregator']).default('marketplace'),
+  parser_mode: z.enum(['gemini_search', 'wb_direct', 'playwright', 'http_json', 'api']).default('gemini_search'),
+  brand_color: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .default('#005BFF'),
+  search_url_template: safeUrlTemplate.optional().default(''),
+  priority: z.number().int().min(1).max(10).optional().default(7),
+  enabled: z.boolean().optional().default(true),
+  notes: z.string().trim().max(240).optional().default(''),
+});
+
+const sourceUpdateSchema = z.object({
+  name: z.string().trim().min(2).max(60).optional(),
+  domain: z.string().trim().min(3).max(120).optional(),
+  category_id: z.string().trim().min(1).max(40).optional(),
+  source_type: z.enum(['marketplace', 'reviews', 'classifier', 'aggregator']).optional(),
+  parser_mode: z.enum(['gemini_search', 'wb_direct', 'playwright', 'http_json', 'api']).optional(),
+  brand_color: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .optional(),
+  search_url_template: safeUrlTemplate.optional(),
+  priority: z.number().int().min(1).max(10).optional(),
+  enabled: z.boolean().optional(),
+  notes: z.string().trim().max(240).optional(),
+});
+
+app.get('/api/health', (_req, res) => {
+  res.json({ status: 'ok', db: path.basename(getDbPath()), mode: 'live_verdikt' });
+});
+
+// Safe image proxy strictly allowlisted to official marketplace CDN domains
+app.get('/api/image-proxy', async (req, res) => {
+  const rawUrl = typeof req.query.url === 'string' ? req.query.url : '';
+  if (!rawUrl || !isAllowedImageUrl(rawUrl)) {
+    res.status(400).send('Disallowed image host');
+    return;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const upstream = await fetch(rawUrl, {
+      signal: controller.signal,
+      redirect: 'manual',
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+      },
+    });
+    clearTimeout(timer);
+
+    if (!upstream.ok) {
+      res.status(upstream.status === 404 ? 404 : 502).send('Image unavailable');
+      return;
+    }
+
+    const contentType = upstream.headers.get('content-type') ?? '';
+    if (!contentType.toLowerCase().startsWith('image/')) {
+      res.status(415).send('Non-image response');
+      return;
+    }
+
+    const buffer = Buffer.from(await upstream.arrayBuffer());
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(buffer);
+  } catch {
+    clearTimeout(timer);
+    res.status(504).send('Image proxy timeout');
+  }
+});
+
+// --- Admin Layer CRUD: Categories & Sources Registry ---
+app.get('/api/categories', (_req, res) => {
+  res.json({ categories: listCategories() });
+});
+
+app.post('/api/categories', (req, res) => {
+  const parsed = categoryCreateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Некорректные данные категории', details: parsed.error.flatten() });
+    return;
+  }
+  try {
+    const created = createCategory(parsed.data);
+    res.status(201).json({ category: created });
+  } catch (err) {
+    res.status(409).json({
+      error: err instanceof Error && err.message.includes('UNIQUE') ? 'Категория с таким ID уже существует' : 'Ошибка сохранения категории',
+    });
+  }
+});
+
+app.delete('/api/categories/:id', (req, res) => {
+  const ok = deleteCategory(req.params.id);
+  if (!ok) {
+    res.status(400).json({ error: 'Базовую категорию нельзя удалить или она не найдена' });
+    return;
+  }
+  res.json({ deleted: true });
+});
+
+app.get('/api/sources', (req, res) => {
+  const cat = typeof req.query.category_id === 'string' && req.query.category_id.trim()
+    ? req.query.category_id.trim()
+    : undefined;
+  res.json({ sources: listSources(cat) });
+});
+
+app.post('/api/sources', (req, res) => {
+  const parsed = sourceCreateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Проверьте поля площадки', details: parsed.error.flatten() });
+    return;
+  }
+  try {
+    const created = createSource({
+      name: parsed.data.name,
+      domain: parsed.data.domain.replace(/^https?:\/\//i, '').replace(/\/+$/, ''),
+      category_id: parsed.data.category_id,
+      source_type: parsed.data.source_type,
+      parser_mode: parsed.data.parser_mode,
+      brand_color: parsed.data.brand_color,
+      search_url_template: parsed.data.search_url_template,
+      priority: parsed.data.priority,
+      enabled: parsed.data.enabled,
+      notes: parsed.data.notes,
+    });
+    res.status(201).json({ source: created });
+  } catch {
+    res.status(400).json({ error: 'Не удалось добавить площадку (проверьте выбранную категорию)' });
+  }
+});
+
+app.patch('/api/sources/:id', (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: 'Некорректный ID площадки' });
+    return;
+  }
+  const parsed = sourceUpdateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Некорректные поля обновления', details: parsed.error.flatten() });
+    return;
+  }
+  const patch = { ...parsed.data };
+  if (patch.domain) {
+    patch.domain = patch.domain.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  }
+  const updated = updateSource(id, patch);
+  if (!updated) {
+    res.status(404).json({ error: 'Площадка не найдена' });
+    return;
+  }
+  res.json({ source: updated });
+});
+
+app.delete('/api/sources/:id', (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: 'Некорректный ID площадки' });
+    return;
+  }
+  const ok = deleteSource(id);
+  if (!ok) {
+    res.status(404).json({ error: 'Площадка не найдена' });
+    return;
+  }
+  res.json({ deleted: true });
+});
+
+// --- Fake Review Text Analyzer ---
+app.post('/api/review-check', async (req, res) => {
+  const parsed = reviewCheckSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Вставьте текст отзыва (минимум 15 символов)' });
+    return;
+  }
+  try {
+    const result = await analyzeReviewText({
+      text: parsed.data.text,
+      productContext: parsed.data.product_context,
+    });
+    res.json(result);
+  } catch (err) {
+    console.error('Review check error:', err);
+    res.status(502).json({
+      error: err instanceof Error ? err.message : 'Ошибка анализа отзыва',
+    });
+  }
+});
+
+// --- Primary Unified Search & Compare Endpoint ---
+app.post('/api/compare', async (req, res) => {
+  const parsed = compareSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: 'Ошибка валидации параметров запроса',
+      details: parsed.error.flatten().fieldErrors,
+    });
+    return;
+  }
+
+  const input = parsed.data;
+  const categories = listCategories();
+  const category =
+    categories.find((c) => c.id === input.category_id) ??
+    categories[0] ?? {
+      id: 'products',
+      name: 'Товары',
+      description: 'Маркетплейсы и магазины',
+      accent_color: '#005BFF',
+      sort_order: 1,
+      is_default: true,
+    };
+
+  const enabledSources = listSources(category.id).filter((s) => s.enabled);
+  const cityLabel = findRegionByDest(input.dest)?.city ?? `Россия (dest ${input.dest})`;
+
+  const directWbSkus = extractWbSkus(input.query);
+  const allOffers: RawMarketplaceOffer[] = [];
+  const adapterStatuses: AdapterStatus[] = [];
+  let verdict: VerdictSummary | null = null;
+  let reviewInsights: ReviewInsight[] = [];
+  let groundedSources: GroundedSource[] = [];
+
+  if (directWbSkus.length > 0) {
+    // Direct WB SKU / URL mode (100% live from wbbasket.ru CDN with real photos & price-history.json)
+    const wbResult = await wbAdapter.search({
+      query: input.query,
+      limit: input.limit,
+      dest: input.dest,
+      proxyUrl: input.proxy_url,
+      timeoutMs: 6500,
+    });
+    allOffers.push(...wbResult.offers);
+    adapterStatuses.push(wbResult.status);
+    if (wbResult.offers.length > 0) {
+      const sortedByPrice = [...wbResult.offers]
+        .filter((o) => o.price > 0)
+        .sort((a, b) => a.price - b.price);
+      verdict = {
+        headline: `Прямой разбор ${wbResult.offers.length} карточек Wildberries с реальными фото и историей цен.`,
+        best_overall:
+          sortedByPrice.length > 0
+            ? `Самый выгодный вариант по найденной цене: ${sortedByPrice[0].title} (${sortedByPrice[0].price.toLocaleString('ru-RU')} ₽, SKU ${sortedByPrice[0].sku}).`
+            : 'Карточки и фотографии загружены; нажмите «История» для просмотра динамики цен.',
+        cheapest_note:
+          sortedByPrice.length > 0
+            ? `Минимум: ${sortedByPrice[0].price.toLocaleString('ru-RU')} ₽.`
+            : 'Точная цена не отдана API для выбранного SKU.',
+        quality_note: 'Наведите на миниатюру для увеличенного фото карточки или введите текстовый запрос для поиска сразу по всем площадкам и отзовикам.',
+        fake_reviews_alert: 'Для автоматической проверки отзывов на накрутку введите название товара текстом — подтянутся Отзовик и Irecommend.',
+        key_takeaways: wbResult.offers
+          .slice(0, 3)
+          .map((o) => `${o.title.slice(0, 56)} — ${o.price > 0 ? `${o.price.toLocaleString('ru-RU')} ₽` : 'цена уточняется'}`),
+      };
+    }
+  } else {
+    // Full multi-platform live meta-search (Gemini + Google Search Grounding)
+    try {
+      const webResult = await runGroundedMetaSearch({
+        query: input.query,
+        category,
+        city: cityLabel,
+        sources: enabledSources,
+        limit: input.limit,
+      });
+      allOffers.push(...webResult.offers);
+      verdict = webResult.verdict;
+      reviewInsights = webResult.reviewInsights;
+      groundedSources = webResult.groundedSources;
+      adapterStatuses.push(webResult.status);
+    } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : 'Ошибка живого метапоиска';
+      const isQuota = rawMsg.includes('429') || rawMsg.toLowerCase().includes('quota') || rawMsg.toLowerCase().includes('rate limit');
+      const statusCode = isQuota ? 429 : 502;
+      const msg = isQuota
+        ? 'Превышен временный лимит запросов к поиску (429). Подождите 30–60 секунд и повторите попытку либо вставьте прямой артикул/ссылку Wildberries.'
+        : rawMsg;
+      adapterStatuses.push({
+        marketplace: 'gemini_search',
+        label: 'Живой метапоиск Verdikt',
+        state: 'error',
+        offers_count: 0,
+        live_offers_count: 0,
+        latency_ms: 0,
+        http_status: statusCode,
+        message: msg,
+        checked_at: new Date().toISOString(),
+        endpoint_hint: 'Google Search Grounding',
+        proxy_used: false,
+      });
+      res.status(statusCode).json({
+        error: msg,
+        adapter_statuses: adapterStatuses,
+      });
+      return;
+    }
+  }
+
+  const capturedAt = new Date().toISOString();
+  const bypassSimilarity = directWbSkus.length > 0 || category.id !== 'products';
+  const { scored, filteredOutCount, weightsNormalized } = scoreOffers(
+    allOffers,
+    input.query,
+    input.weights,
+    input.min_similarity,
+    capturedAt,
+    bypassSimilarity,
+  );
+
+  const externalHistory = allOffers
+    .filter((o) => o.price_history && o.price_history.length > 0)
+    .map((o) => ({
+      marketplace: o.marketplace,
+      sku: o.sku,
+      points: o.price_history ?? [],
+    }));
+
+  const usedPlatforms = Array.from(new Set(scored.map((o) => o.marketplace)));
+
+  let runId = 0;
+  let createdAt = capturedAt;
+  if (scored.length > 0 || reviewInsights.length > 0) {
+    const saved = saveSearchRun({
+      query: input.query,
+      categoryId: category.id,
+      limit: input.limit,
+      marketplaces: usedPlatforms.length > 0 ? usedPlatforms : enabledSources.map((s) => s.domain),
+      adapterStatuses,
+      verdict,
+      reviewInsights,
+      groundedSources,
+      dest: input.dest,
+      minSimilarity: input.min_similarity,
+      weights: weightsNormalized,
+      offers: scored,
+      externalHistory,
+      createdAt: capturedAt,
+    });
+    runId = saved.runId;
+    createdAt = saved.createdAt;
+  }
+
+  res.json({
+    run_id: runId,
+    query: input.query,
+    category_id: category.id,
+    dest: input.dest,
+    min_similarity: input.min_similarity,
+    marketplaces: usedPlatforms,
+    weights_normalized: weightsNormalized,
+    offers: scored,
+    filtered_out_count: filteredOutCount,
+    adapter_statuses: adapterStatuses,
+    verdict,
+    review_insights: reviewInsights,
+    grounded_sources: groundedSources,
+    created_at: createdAt,
+  });
+});
+
+app.get('/api/history/:marketplace/:sku', (req, res) => {
+  const mp = req.params.marketplace;
+  const sku = req.params.sku;
+  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(mp) || !/^[a-zA-Z0-9_.-]{1,80}$/.test(sku)) {
+    res.status(400).json({ error: 'Некорректные параметры истории' });
+    return;
+  }
+  const history = getSkuHistory(mp as MarketplaceId, sku);
+  if (!history) {
+    res.status(404).json({ error: 'История для выбранного предложения не найдена' });
+    return;
+  }
+  res.json(history);
+});
+
+app.get('/api/runs', (req, res) => {
+  const rawLimit = Number(req.query.limit ?? 20);
+  const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(20, Math.floor(rawLimit))) : 20;
+  res.json({ runs: getRecentRuns(limit) });
+});
+
+app.get('/api/runs/:run_id', (req, res) => {
+  const runId = Number(req.params.run_id);
+  if (!Number.isInteger(runId) || runId <= 0) {
+    res.status(400).json({ error: 'Некорректный run_id' });
+    return;
+  }
+  const details = getRunDetails(runId);
+  if (!details) {
+    res.status(404).json({ error: 'Запуск не найден' });
+    return;
+  }
+  res.json(details);
+});
+
+app.post('/api/rescore/:run_id', (req, res) => {
+  const runId = Number(req.params.run_id);
+  if (!Number.isInteger(runId) || runId <= 0) {
+    res.status(400).json({ error: 'Некорректный run_id' });
+    return;
+  }
+  const parsed = rescoreSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Некорректные веса скоринга' });
+    return;
+  }
+  const updated = rescoreRun(runId, parsed.data.weights);
+  if (!updated) {
+    res.status(404).json({ error: 'Запуск не найден' });
+    return;
+  }
+  res.json({
+    run_id: updated.runId,
+    weights_normalized: updated.weightsNormalized,
+    offers: updated.offers,
+    updated_count: updated.updatedCount,
+  });
+});
+
+// Serves the standalone Python FastAPI blueprint safely
+const BLUEPRINTS_DIR = path.resolve(process.cwd(), 'pq-market-compare');
+const ALLOWED_EXT = new Set(['.py', '.txt', '.md', '.html', '.css', '.js']);
+
+function walkBlueprintFiles(dir: string, acc: BlueprintFileEntry[] = []): BlueprintFileEntry[] {
+  if (!fs.existsSync(dir)) return acc;
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    const full = path.resolve(dir, entry.name);
+    if (!full.startsWith(BLUEPRINTS_DIR + path.sep)) continue;
+    if (entry.isDirectory()) {
+      walkBlueprintFiles(full, acc);
+    } else if (entry.isFile()) {
+      const ext = path.extname(entry.name).toLowerCase();
+      if (!ALLOWED_EXT.has(ext)) continue;
+      const rel = path.relative(BLUEPRINTS_DIR, full).split(path.sep).join('/');
+      const stat = fs.statSync(full);
+      const category = rel.startsWith('backend/')
+        ? 'backend'
+        : rel.startsWith('frontend/')
+          ? 'frontend'
+          : 'docs';
+      acc.push({ path: rel, size: stat.size, category });
+    }
+  }
+  return acc.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+app.get('/api/blueprints', (_req, res) => {
+  res.json({ files: walkBlueprintFiles(BLUEPRINTS_DIR) });
+});
+
+app.get('/api/blueprints/file', (req, res) => {
+  const relPath = typeof req.query.path === 'string' ? req.query.path : '';
+  if (!relPath || relPath.includes('..') || path.isAbsolute(relPath)) {
+    res.status(400).json({ error: 'Недопустимый путь файла' });
+    return;
+  }
+  const resolved = path.resolve(BLUEPRINTS_DIR, relPath);
+  if (!resolved.startsWith(BLUEPRINTS_DIR + path.sep)) {
+    res.status(403).json({ error: 'Доступ запрещён' });
+    return;
+  }
+  const ext = path.extname(resolved).toLowerCase();
+  if (!ALLOWED_EXT.has(ext) || !fs.existsSync(resolved)) {
+    res.status(404).json({ error: 'Файл не найден' });
+    return;
+  }
+  res.json({ path: relPath.split(path.sep).join('/'), content: fs.readFileSync(resolved, 'utf8') });
+});
+
+async function startServer() {
+  seedDefaultRegistryIfEmpty();
+  const purged = purgeLegacyMockData();
+  if (purged > 0) {
+    console.log(`Purged ${purged} legacy mock offers.`);
+  }
+
+  const isProd = process.env.NODE_ENV === 'production';
+  if (!isProd) {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.use((_req, res) => {
+      res.sendFile(path.resolve(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Verdikt server listening on http://localhost:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start Verdikt server:', err);
+  process.exit(1);
+});

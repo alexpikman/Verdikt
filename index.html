@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Verdikt — Где лучше и дешевле: товары, услуги и проверка отзывов</title>
+    <meta
+      name="description"
+      content="Verdikt — умный агрегатор товаров, услуг, недвижимости, работы и ресторанов со сравнением цен, рейтингов, реальных отзывов с отзовиков и защитой от накрутки."
+    />
+    <meta property="og:title" content="Verdikt — Где лучше и дешевле" />
+    <meta
+      property="og:description"
+      content="Массовый поиск по площадкам, сравнение цен и рейтингов, реальные отзывы с Отзовик/Irecommend и проверка на накрутку."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('pq_theme');
+          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          if (saved === 'dark' || (!saved && prefersDark)) {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-[#F4F6FA] text-[#111827] dark:bg-[#0B0F14] dark:text-[#E8EDF3] antialiased selection:bg-[#005BFF]/20 selection:text-[#005BFF] dark:selection:bg-[#60A5FA]/25 dark:selection:text-[#BFDBFE]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

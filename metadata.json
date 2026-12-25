@@ -1,0 +1,6 @@
+{
+  "name": "PQMarketCompare",
+  "description": "Кросс-площадочный агрегатор и компаратор товаров Wildberries, Ozon и расширяемых адаптеров с историей цен, скорингом и диагностикой.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

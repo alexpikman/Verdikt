@@ -1,0 +1,1 @@
+"""PQMarketCompare FastAPI backend package."""
