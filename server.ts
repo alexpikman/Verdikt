@@ -24,6 +24,8 @@ import {
   getRecentRuns,
   getRunDetails,
   getSkuHistory,
+  getSearchSettings,
+  saveSearchSettings,
   listCategories,
   listSources,
   purgeLegacyMockData,
@@ -140,6 +142,22 @@ app.get('/api/admin/auth/me', requireAdmin, (_req, res) => {
 
 // All administrative APIs below this point require a valid signed, HttpOnly session cookie.
 app.use('/api/admin', requireAdmin);
+app.get('/api/admin/settings', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ settings: getSearchSettings() });
+});
+
+app.put('/api/admin/settings', (req, res) => {
+  const parsed = searchSettingsSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Некорректные системные настройки', details: parsed.error.flatten() });
+    return;
+  }
+  const settings = saveSearchSettings(parsed.data);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ settings });
+});
+
 
 
 const wbAdapter = new WildberriesAdapter();
@@ -162,6 +180,17 @@ const compareSchema = z.object({
 });
 
 const rescoreSchema = z.object({
+  weights: z.object({
+    price: z.number().min(0).max(100),
+    rating: z.number().min(0).max(100),
+    delivery: z.number().min(0).max(100),
+  }),
+});
+
+const searchSettingsSchema = z.object({
+  dest: z.number().int().min(-99999999).max(99999999),
+  minSimilarity: z.number().min(0).max(90),
+  limit: z.number().int().min(4).max(16),
   weights: z.object({
     price: z.number().min(0).max(100),
     rating: z.number().min(0).max(100),
@@ -434,7 +463,14 @@ app.post('/api/compare', async (req, res) => {
     return;
   }
 
-  const input = parsed.data;
+  const savedSettings = getSearchSettings();
+  const input = {
+    ...parsed.data,
+    dest: savedSettings.dest,
+    min_similarity: savedSettings.minSimilarity,
+    limit: savedSettings.limit,
+    weights: savedSettings.weights,
+  };
   const categories = listCategories();
   const category =
     categories.find((c) => c.id === input.category_id) ??
