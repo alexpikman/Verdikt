@@ -6,6 +6,7 @@ import type {
   ParserMode,
   SourceRecord,
   SourceType,
+  ScoringWeights,
 } from '../../shared/types';
 import { WB_REGIONS } from '../../shared/regions';
 import { adapterStateMeta, formatDateTime } from '../lib/format';
@@ -24,6 +25,8 @@ interface AdminConsoleViewProps {
   limit: number;
   onLimitChange: (value: number) => void;
   adapterStatuses: AdapterStatus[];
+  weights: ScoringWeights;
+  onWeightsChange: (value: ScoringWeights) => void;
 }
 
 const COLOR_SWATCHES = [
@@ -59,6 +62,8 @@ export function AdminConsoleView({
   limit,
   onLimitChange,
   adapterStatuses,
+  weights,
+  onWeightsChange,
 }: AdminConsoleViewProps) {
   const [filterCat, setFilterCat] = useState<string>('all');
   const [error, setError] = useState<string | null>(null);
@@ -607,6 +612,27 @@ export function AdminConsoleView({
           )}
         </section>
       </div>
+
+      <section className="bg-white dark:bg-[#121821] border border-[#E3E7EE] dark:border-[#222C3A] rounded-xl p-5 space-y-4">
+        <div>
+          <h3 className="text-sm font-bold text-[#111827] dark:text-[#E8EDF3]">Правила итогового сравнения</h3>
+          <p className="mt-1 text-xs text-[#64748B] dark:text-[#94A3B8]">Настройте приоритет цены, рейтинга и скорости доставки. Изменения применятся к следующим поискам в этом браузере.</p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          {([
+            ['price', 'Цена'],
+            ['rating', 'Рейтинг (Bayes)'],
+            ['delivery', 'Скорость доставки'],
+          ] as const).map(([key, label]) => (
+            <label key={key} className="space-y-2">
+              <span className="flex items-center justify-between text-xs font-semibold text-[#374151] dark:text-[#CBD5E1]">
+                {label}<span className="font-mono-num">{weights[key]}%</span>
+              </span>
+              <input type="range" min={0} max={100} value={weights[key]} onChange={(event) => onWeightsChange({ ...weights, [key]: Number(event.target.value) })} className="pq-slider w-full" />
+            </label>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }
