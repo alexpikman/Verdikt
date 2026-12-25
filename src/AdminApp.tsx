@@ -37,16 +37,16 @@ export default function AdminApp() {
   };
 
   const refreshRegistry = useCallback(async () => {
-    const [categoriesResponse, sourcesResponse] = await Promise.all([
+    const [categoriesResponse, sourcesResponse, settingsResponse] = await Promise.all([
       fetch('/api/admin/categories', { credentials: 'same-origin' }),
       fetch('/api/admin/sources', { credentials: 'same-origin' }),
       fetch('/api/admin/settings', { credentials: 'same-origin' }),
     ]);
-    if (categoriesResponse.status === 401 || sourcesResponse.status === 401) {
+    if (categoriesResponse.status === 401 || sourcesResponse.status === 401 || settingsResponse.status === 401) {
       setAuthenticated(false);
       throw new Error('Сессия администратора завершилась. Войдите снова.');
     }
-    if (!categoriesResponse.ok || !sourcesResponse.ok) {
+    if (!categoriesResponse.ok || !sourcesResponse.ok || !settingsResponse.ok) {
       throw new Error('Не удалось загрузить административный реестр.');
     }
     const categoryData = (await categoriesResponse.json()) as { categories?: CategoryRecord[] };
