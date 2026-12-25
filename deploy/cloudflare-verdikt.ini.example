@@ -1,0 +1,9 @@
+# Cloudflare API token template for Certbot DNS-01 (Let's Encrypt).
+# Copy to /root/.secrets/cloudflare-verdikt.ini on the VPS and run: chmod 600 /root/.secrets/cloudflare-verdikt.ini
+# Never commit the real token to Git.
+# Required Cloudflare token permissions:
+#   - Zone -> DNS -> Edit
+#   - Zone -> Zone -> Read
+#   - Zone Resources: Include -> Specific zone -> pqnet.win
+
+dns_cloudflare_api_token = REPLACE_WITH_CLOUDFLARE_API_TOKEN
