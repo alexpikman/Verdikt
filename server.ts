@@ -33,6 +33,7 @@ import {
   saveSearchRun,
   seedDefaultRegistryIfEmpty,
   updateSource,
+  updateCategoryVisibility,
 } from './server/db';
 import { scoreOffers } from './server/matcher';
 import { extractWbSkus, WildberriesAdapter } from './server/adapters/wildberries';
@@ -336,7 +337,15 @@ app.get('/api/sources', (req, res) => {
 
 /* Protected administrative registry. */
 app.get('/api/admin/categories', (_req, res) => {
-  res.json({ categories: listCategories() });
+  res.json({ categories: listCategories(true) });
+});
+
+app.patch('/api/admin/categories/:id', (req, res) => {
+  const parsed = z.object({ enabled: z.boolean() }).safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ error: 'Укажите состояние показа категории' }); return; }
+  const updated = updateCategoryVisibility(req.params.id, parsed.data.enabled);
+  if (!updated) { res.status(404).json({ error: 'Категория не найдена' }); return; }
+  res.json({ category: updated });
 });
 
 app.post('/api/admin/categories', (req, res) => {
