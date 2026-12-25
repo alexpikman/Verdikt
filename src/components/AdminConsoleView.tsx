@@ -540,7 +540,6 @@ export function AdminConsoleView({
             <div className="rounded-lg border border-[#CBD5E1] dark:border-[#334155] bg-[#F8FAFC] dark:bg-[#0E141C] p-3 text-[11px] leading-relaxed text-[#64748B] dark:text-[#94A3B8]">
               Прокси подключается на сервере через переменную окружения <code>SCRAPER_PROXY_URL</code>. Учётные данные прокси не сохраняются в браузере.
             </div>
-            </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <div className="flex justify-between text-[11px] mb-1">
@@ -633,7 +632,7 @@ export function AdminConsoleView({
           </button>
         </div>
       </section>
-    </div>
       </>}
+    </div>
   );
 }
