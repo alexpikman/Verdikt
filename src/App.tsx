@@ -190,7 +190,7 @@ export default function App() {
         setCurrentRunId(data.run_id);
         setActiveQueryLabel(data.query);
         setQuery(data.query);
-        setActiveCategoryId(data.category_id || 'products');
+        setActiveCategoryId((current) => categories.some((category) => category.id === data.category_id) ? data.category_id : current || categories[0]?.id || '');
         setOffers(data.offers);
         setVerdict(data.verdict ?? null);
         setReviewInsights(data.review_insights ?? []);
@@ -218,7 +218,7 @@ export default function App() {
         return;
       }
       if (targetQuery.length < 2) {
-        setApiError('Введите название товара, услуги, объекта или артикул Wildberries');
+        setApiError('Введите название товара или артикул Wildberries');
         return;
       }
 
@@ -477,7 +477,7 @@ export default function App() {
                     type="text"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Например: беспроводная клавиатура с бесшумным нажатием, наушники, ремонт авто..."
+                    placeholder="Например: беспроводная клавиатура, наушники с шумоподавлением, артикул Wildberries"
                     className="w-full h-12 pl-10 pr-4 text-sm bg-white dark:bg-[#0E141C] border border-[#CBD5E1] dark:border-[#2B3748] rounded-xl text-[#111827] dark:text-[#E8EDF3] placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#005BFF]/30 shadow-xs"
                   />
                 </div>
