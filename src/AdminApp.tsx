@@ -3,6 +3,7 @@ import { ArrowLeft, KeyRound, LockKeyhole, LogOut, Settings2, Code2 } from 'luci
 import type { AdapterStatus, CategoryRecord, SourceRecord } from '../shared/types';
 import { AdminConsoleView } from './components/AdminConsoleView';
 import { PythonBlueprintView } from './components/PythonBlueprintView';
+import { readSearchSettings, writeSearchSettings, type SearchSettings } from './lib/searchSettings';
 
 type AdminSection = 'settings' | 'blueprints';
 
@@ -17,10 +18,15 @@ export default function AdminApp() {
   const [categories, setCategories] = useState<CategoryRecord[]>([]);
   const [sources, setSources] = useState<SourceRecord[]>([]);
   const [adapterStatuses] = useState<AdapterStatus[]>([]);
-  const [dest, setDest] = useState(-1257786);
-  const [proxyUrl, setProxyUrl] = useState('');
-  const [minSimilarity, setMinSimilarity] = useState(20);
-  const [limit, setLimit] = useState(8);
+  const [settings, setSettings] = useState<SearchSettings>(() => readSearchSettings());
+
+  const updateSettings = (patch: Partial<SearchSettings>) => {
+    setSettings((current) => {
+      const next = { ...current, ...patch };
+      writeSearchSettings(next);
+      return next;
+    });
+  };
 
   const refreshRegistry = useCallback(async () => {
     const [categoriesResponse, sourcesResponse] = await Promise.all([
@@ -149,7 +155,7 @@ export default function AdminApp() {
         </nav>
         {loginError && <p role="alert" className="text-xs text-red-600">{loginError}</p>}
         {section === 'settings' ? (
-          <AdminConsoleView categories={categories} sources={sources} onRefreshRegistry={refreshRegistry} dest={dest} onDestChange={setDest} proxyUrl={proxyUrl} onProxyUrlChange={setProxyUrl} minSimilarity={minSimilarity} onMinSimilarityChange={setMinSimilarity} limit={limit} onLimitChange={setLimit} adapterStatuses={adapterStatuses} />
+          <AdminConsoleView categories={categories} sources={sources} onRefreshRegistry={refreshRegistry} dest={settings.dest} onDestChange={(value) => updateSettings({ dest: value })} proxyUrl={settings.proxyUrl} onProxyUrlChange={(value) => updateSettings({ proxyUrl: value })} minSimilarity={settings.minSimilarity} onMinSimilarityChange={(value) => updateSettings({ minSimilarity: value })} limit={settings.limit} onLimitChange={(value) => updateSettings({ limit: value })} adapterStatuses={adapterStatuses} weights={settings.weights} onWeightsChange={(value) => updateSettings({ weights: value })} />
         ) : <PythonBlueprintView />}
       </main>
     </div>
