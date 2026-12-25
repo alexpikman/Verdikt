@@ -196,3 +196,10 @@ export function startCategoryScheduler(): void {
   }
   console.log('Verdikt category scheduler active (60s interval, zero-quota direct adapters).');
 }
+
+export function stopCategoryScheduler(): void {
+  if (schedulerTimer) {
+    clearInterval(schedulerTimer);
+    schedulerTimer = null;
+  }
+}

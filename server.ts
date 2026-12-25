@@ -4,7 +4,6 @@ import fs from 'fs';
 import path from 'path';
 import { z } from 'zod';
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
-import { createServer as createViteServer } from 'vite';
 import type {
   AdapterStatus,
   BlueprintFileEntry,
@@ -61,7 +60,7 @@ import {
   runGroundedMetaSearch,
 } from './server/searchEngine';
 import { runLiveStoreAudit } from './server/audit';
-import { executeScheduledTaskById, startCategoryScheduler } from './server/scheduler';
+import { executeScheduledTaskById, startCategoryScheduler, stopCategoryScheduler } from './server/scheduler';
 import {
   autoStartXrayIfConfigured,
   getGeneratedXrayConfigText,
@@ -74,7 +73,7 @@ import {
 } from './server/xray';
 
 const app = express();
-const PORT = Number(process.env.PORT ?? 4000);
+const PORT = Number(process.env.PORT) || 3000;
 
 app.use(express.json({ limit: '512kb' }));
 
@@ -1116,14 +1115,10 @@ async function startServer() {
   if (purged > 0) {
     console.log(`Purged ${purged} legacy mock offers.`);
   }
-  startCategoryScheduler();
-  autoStartXrayIfConfigured();
 
-  process.once('SIGTERM', () => stopXrayProcess());
-  process.once('SIGINT', () => stopXrayProcess());
-
-  const isProd = process.env.NODE_ENV === 'production';
+  const isProd = process.env.NODE_ENV === 'production' || process.argv.includes('--prod');
   if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -1137,9 +1132,26 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Verdikt server listening on http://localhost:${PORT}`);
+  const httpServer = app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Verdikt server listening on http://0.0.0.0:${PORT} (${isProd ? 'production' : 'development'})`);
+    startCategoryScheduler();
+    const deferTimer = setTimeout(() => {
+      autoStartXrayIfConfigured();
+    }, 1000);
+    if (typeof deferTimer.unref === 'function') deferTimer.unref();
   });
+
+  const shutdown = (signal: string) => {
+    console.log(`Received ${signal}, shutting down Verdikt server...`);
+    stopCategoryScheduler();
+    stopXrayProcess();
+    httpServer.close(() => process.exit(0));
+    const forceTimer = setTimeout(() => process.exit(0), 3000);
+    if (typeof forceTimer.unref === 'function') forceTimer.unref();
+  };
+
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer().catch((err) => {
