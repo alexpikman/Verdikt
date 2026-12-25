@@ -86,7 +86,7 @@ export function AdminConsoleView({
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch('/api/sources', {
+      const res = await fetch('/api/admin/sources', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -117,7 +117,7 @@ export function AdminConsoleView({
   };
 
   const handleToggleSource = async (source: SourceRecord) => {
-    await fetch(`/api/sources/${source.id}`, {
+    await fetch(`/api/admin/sources/${source.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ enabled: !source.enabled }),
@@ -126,7 +126,7 @@ export function AdminConsoleView({
   };
 
   const handleDeleteSource = async (id: number) => {
-    await fetch(`/api/sources/${id}`, { method: 'DELETE' });
+    await fetch(`/api/admin/sources/${id}`, { method: 'DELETE' });
     await onRefreshRegistry();
   };
 
@@ -135,7 +135,7 @@ export function AdminConsoleView({
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch('/api/categories', {
+      const res = await fetch('/api/admin/categories', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -159,7 +159,7 @@ export function AdminConsoleView({
   };
 
   const handleDeleteCategory = async (id: string) => {
-    await fetch(`/api/categories/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    await fetch(`/api/admin/categories/${encodeURIComponent(id)}`, { method: 'DELETE' });
     await onRefreshRegistry();
   };
 
