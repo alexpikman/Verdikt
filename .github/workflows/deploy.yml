@@ -17,61 +17,226 @@ jobs:
     name: Build and deploy
     runs-on: ubuntu-latest
     steps:
+      - name: Prepare and validate SSH key
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -Eeuo pipefail
+
+          if [ -z "${VPS_HOST// /}" ]; then
+            echo "ERROR: Secret VPS_HOST is empty. Verify it is saved under Repository secrets (not only Environment secrets)." >&2
+            exit 1
+          fi
+          if [ -z "${VPS_USER// /}" ]; then
+            echo "ERROR: Secret VPS_USER is empty. Verify it is saved under Repository secrets (not only Environment secrets)." >&2
+            exit 1
+          fi
+
+          KEY_PATH="$RUNNER_TEMP/verdikt_deploy_key"
+          umask 077
+
+          KEY_PATH="$KEY_PATH" python3 - <<'PYEOF'
+          import base64
+          import os
+          import re
+          import sys
+
+          raw = os.environ.get("VPS_SSH_KEY", "")
+          if not raw or not raw.strip():
+              print(
+                  "ERROR: Secret VPS_SSH_KEY is empty. Check Settings -> Secrets and variables -> Actions -> Repository secrets.",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          data = raw
+          if data.startswith("\ufeff"):
+              data = data.lstrip("\ufeff")
+
+          # Normalize CRLF / lone CR to LF
+          data = data.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+          # Strip accidental wrapping quotes
+          if len(data) >= 2 and data[0] == data[-1] and data[0] in ("'", '"'):
+              data = data[1:-1].strip()
+
+          # Expand literal "\n" escapes when no actual newlines are present
+          if "\n" not in data and "\\n" in data:
+              data = data.replace("\\r\\n", "\n").replace("\\n", "\n").strip()
+
+          # Handle accidentally base64-encoded private key
+          if "-----BEGIN " not in data:
+              compact = re.sub(r"\s+", "", data)
+              try:
+                  decoded = base64.b64decode(compact, validate=True).decode("utf-8", errors="ignore")
+                  decoded = decoded.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n").strip()
+                  if "-----BEGIN " in decoded and "PRIVATE KEY-----" in decoded:
+                      data = decoded
+                      print("Normalized base64-encoded private key.")
+              except Exception:
+                  pass
+
+          non_empty_lines = [line.strip() for line in data.split("\n") if line.strip() != ""]
+          if not non_empty_lines:
+              print("ERROR: VPS_SSH_KEY is empty after whitespace normalization.", file=sys.stderr)
+              sys.exit(1)
+
+          # Print safe metadata only (never print key content or fingerprint)
+          print(
+              f"Key metadata: raw_len={len(raw)}, lines={len(non_empty_lines)}, "
+              f"has_begin={'-----BEGIN ' in data}, has_end={'-----END ' in data}"
+          )
+
+          first_line = non_empty_lines[0]
+          if first_line.startswith(("ssh-ed25519 ", "ssh-rsa ", "ecdsa-sha2-", "sk-ssh-")):
+              print(
+                  "ERROR: VPS_SSH_KEY looks like a PUBLIC key, not a PRIVATE key.",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          m_begin = re.search(r"-----BEGIN ([A-Z0-9 ]+)-----", data)
+          m_end = re.search(r"-----END ([A-Z0-9 ]+)-----", data)
+          if not m_begin or not m_end:
+              print(
+                  "ERROR: VPS_SSH_KEY does not contain valid -----BEGIN ...----- / -----END ...----- markers.",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          header_type = m_begin.group(1)
+          footer_type = m_end.group(1)
+          print(f"Detected key header type: {header_type}")
+
+          if header_type != footer_type:
+              print(
+                  f"ERROR: Mismatched key header ({header_type}) and footer ({footer_type}).",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          if "PRIVATE KEY" not in header_type:
+              print(
+                  f"ERROR: Expected a PRIVATE KEY block, got '{header_type}'.",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          begin_marker = f"-----BEGIN {header_type}-----"
+          end_marker = f"-----END {header_type}-----"
+          start_idx = data.index(begin_marker) + len(begin_marker)
+          end_idx = data.index(end_marker)
+          inner = data[start_idx:end_idx]
+
+          inner_clean = re.sub(r"\s+", "", inner)
+          if not inner_clean:
+              print("ERROR: Private key body between BEGIN and END markers is empty.", file=sys.stderr)
+              sys.exit(1)
+
+          # Re-wrap body at 70 characters only if newlines were collapsed into a single line
+          stripped_inner_lines = [ln.strip() for ln in inner.split("\n") if ln.strip() != ""]
+          if len(stripped_inner_lines) <= 1:
+              wrapped = [inner_clean[i : i + 70] for i in range(0, len(inner_clean), 70)]
+              key_text = begin_marker + "\n" + "\n".join(wrapped) + "\n" + end_marker + "\n"
+              print("Re-wrapped single-line private key body into standard multi-line format.")
+          else:
+              key_text = begin_marker + "\n" + "\n".join(stripped_inner_lines) + "\n" + end_marker + "\n"
+
+          out_path = os.environ["KEY_PATH"]
+          fd = os.open(out_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+          with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+              f.write(key_text)
+          os.chmod(out_path, 0o600)
+          print("Normalized private key written with mode 0600.")
+          PYEOF
+
+          # Validate the key with native OpenSSH without printing key content or public key
+          if ! ssh-keygen -y -P "" -f "$KEY_PATH" >/dev/null 2>"$RUNNER_TEMP/keygen.err"; then
+            echo "ERROR: OpenSSH failed to parse VPS_SSH_KEY:" >&2
+            cat "$RUNNER_TEMP/keygen.err" >&2 || true
+            rm -f "$RUNNER_TEMP/keygen.err"
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/keygen.err"
+          echo "OpenSSH private key validated successfully."
+
       - name: Deploy over SSH
-        uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          port: ${{ secrets.VPS_PORT || 22 }}
-          command_timeout: 20m
-          script_stop: true
-          script: |
-            set -Eeuo pipefail
-            cd /srv/verdikt
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          set -Eeuo pipefail
 
-            export PATH="/root/.bun/bin:/usr/local/bin:/usr/bin:$PATH"
+          KEY_PATH="$RUNNER_TEMP/verdikt_deploy_key"
+          PORT="${VPS_PORT:-22}"
+          TARGET_HOST="${VPS_USER}@${VPS_HOST}"
 
-            echo "Fetching latest main..."
-            git fetch origin main
-            PREVIOUS="$(git rev-parse HEAD)"
-            TARGET="$(git rev-parse origin/main)"
+          timeout 20m ssh \
+            -i "$KEY_PATH" \
+            -p "$PORT" \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o ConnectTimeout=30 \
+            -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=40 \
+            -o StrictHostKeyChecking=accept-new \
+            "$TARGET_HOST" \
+            'bash -s' <<'DEPLOY_SCRIPT'
+          set -Eeuo pipefail
+          cd /srv/verdikt
 
-            if [ "$PREVIOUS" = "$TARGET" ]; then
-              echo "Already up to date: $TARGET"
-              exit 0
-            fi
+          export PATH="/root/.bun/bin:/usr/local/bin:/usr/bin:$PATH"
 
-            DB_PATH="/srv/verdikt/data/pqmarket.db"
-            BACKUP_DIR="/srv/verdikt-backups"
-            mkdir -p "$BACKUP_DIR"
-            if [ -f "$DB_PATH" ] && command -v sqlite3 >/dev/null 2>&1; then
-              BACKUP_FILE="$BACKUP_DIR/pqmarket-$(date -u +%Y%m%dT%H%M%SZ).db"
-              sqlite3 "$DB_PATH" ".backup '$BACKUP_FILE'"
-              find "$BACKUP_DIR" -type f -name 'pqmarket-*.db' -mtime +7 -delete
-              echo "Database backup: $BACKUP_FILE"
-            else
-              echo "SQLite backup skipped (database missing or sqlite3 unavailable)."
-            fi
+          echo "Fetching latest main..."
+          git fetch origin main
+          PREVIOUS="$(git rev-parse HEAD)"
+          TARGET="$(git rev-parse origin/main)"
 
-            rollback() {
-              echo "Deployment failed. Rolling back to $PREVIOUS..."
-              git reset --hard "$PREVIOUS" || true
-              bun install --frozen-lockfile || true
-              bun run build || true
-              systemctl restart verdikt || true
-            }
-            trap 'rollback' ERR
+          if [ "$PREVIOUS" = "$TARGET" ]; then
+            echo "Already up to date: $TARGET"
+            exit 0
+          fi
 
-            git reset --hard "$TARGET"
-            bun install --frozen-lockfile
-            bun run lint
-            bun run build
-            systemctl restart verdikt
+          DB_PATH="/srv/verdikt/data/pqmarket.db"
+          BACKUP_DIR="/srv/verdikt-backups"
+          mkdir -p "$BACKUP_DIR"
+          if [ -f "$DB_PATH" ] && command -v sqlite3 >/dev/null 2>&1; then
+            BACKUP_FILE="$BACKUP_DIR/pqmarket-$(date -u +%Y%m%dT%H%M%SZ).db"
+            sqlite3 "$DB_PATH" ".backup '$BACKUP_FILE'"
+            find "$BACKUP_DIR" -type f -name 'pqmarket-*.db' -mtime +7 -delete
+            echo "Database backup: $BACKUP_FILE"
+          else
+            echo "SQLite backup skipped (database missing or sqlite3 unavailable)."
+          fi
 
-            sleep 3
-            systemctl is-active --quiet verdikt
-            curl --fail --silent --show-error http://127.0.0.1:4000/api/health >/dev/null
+          rollback() {
+            echo "Deployment failed. Rolling back to $PREVIOUS..."
+            git reset --hard "$PREVIOUS" || true
+            bun install --frozen-lockfile || true
+            bun run build || true
+            systemctl restart verdikt || true
+          }
+          trap 'rollback' ERR
 
-            trap - ERR
-            echo "Deployment successful: $TARGET"
+          git reset --hard "$TARGET"
+          bun install --frozen-lockfile
+          bun run lint
+          bun run build
+          systemctl restart verdikt
+
+          sleep 3
+          systemctl is-active --quiet verdikt
+          curl --fail --silent --show-error http://127.0.0.1:4000/api/health >/dev/null
+
+          trap - ERR
+          echo "Deployment successful: $TARGET"
+          DEPLOY_SCRIPT
+
+      - name: Cleanup temporary SSH key
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/verdikt_deploy_key" "$RUNNER_TEMP/keygen.err"
