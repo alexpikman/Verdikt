@@ -294,3 +294,55 @@ export interface ScheduledTaskRecord {
   created_at: string;
 }
 
+export type XrayStatusState =
+  | 'unconfigured'
+  | 'stopped'
+  | 'running'
+  | 'binary_missing'
+  | 'error';
+
+export interface XraySummary {
+  configured: boolean;
+  source: 'db' | 'env' | 'none';
+  enabled: boolean;
+  auto_start: boolean;
+  route_all: boolean;
+  local_socks_port: number;
+  local_http_port: number;
+  binary_available: boolean;
+  binary_path: string | null;
+  state: XrayStatusState;
+  pid: number | null;
+  uptime_sec: number;
+  last_error: string | null;
+  profile: {
+    remark: string;
+    server: string;
+    port: number;
+    uuid_masked: string;
+    encryption: string;
+    security: string;
+    network: string;
+    fingerprint: string;
+    sni: string;
+    public_key_masked: string;
+    short_id: string;
+    spider_x: string;
+    flow: string;
+    support_x25519mlkem768: boolean;
+  } | null;
+  updated_at: string | null;
+}
+
+export interface XrayTestResult {
+  tcp_reachable: boolean;
+  tcp_latency_ms: number | null;
+  tcp_message: string;
+  proxy_active: boolean;
+  proxy_http_status: number | null;
+  proxy_latency_ms: number | null;
+  proxy_exit_info: string | null;
+  checked_at: string;
+}
+
+

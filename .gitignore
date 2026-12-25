@@ -12,3 +12,7 @@ data/*.db
 data/*.db-*
 **/data/*.db
 **/data/*.db-*
+
+# Runtime Xray proxy config contains private VLESS credentials.
+data/xray-config.json
+**/data/xray-config.json

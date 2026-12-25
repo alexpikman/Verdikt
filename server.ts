@@ -25,6 +25,7 @@ import {
   deleteCategory,
   deleteScheduledTask,
   deleteSource,
+  deleteXraySettings,
   getCachedSearch,
   getDatabaseStats,
   getDbPath,
@@ -33,6 +34,7 @@ import {
   getRunDetails,
   getSearchSettings,
   getSkuHistory,
+  getXraySettings,
   listCategories,
   listScheduledTasks,
   listSources,
@@ -40,6 +42,7 @@ import {
   rescoreRun,
   saveSearchRun,
   saveSearchSettings,
+  saveXraySettings,
   seedDefaultRegistryIfEmpty,
   setCachedSearch,
   updateCategoryVisibility,
@@ -59,6 +62,16 @@ import {
 } from './server/searchEngine';
 import { runLiveStoreAudit } from './server/audit';
 import { executeScheduledTaskById, startCategoryScheduler } from './server/scheduler';
+import {
+  autoStartXrayIfConfigured,
+  getGeneratedXrayConfigText,
+  getXraySummary,
+  parseVlessUri,
+  removeXrayConfigFile,
+  startXrayProcess,
+  stopXrayProcess,
+  testXrayConnection,
+} from './server/xray';
 
 const app = express();
 const PORT = Number(process.env.PORT ?? 4000);
@@ -177,6 +190,107 @@ app.put('/api/admin/settings', (req, res) => {
   const settings = saveSearchSettings(parsed.data);
   res.setHeader('Cache-Control', 'no-store');
   res.json({ settings });
+});
+
+// --- Admin Xray VLESS Reality (Russia Proxy) ---
+const xraySaveSchema = z.object({
+  vless_uri: z.string().trim().max(2048).optional(),
+  enabled: z.boolean().optional().default(true),
+  auto_start: z.boolean().optional().default(true),
+  route_all: z.boolean().optional().default(false),
+  local_socks_port: z.number().int().min(1024).max(65535).optional().default(10808),
+  local_http_port: z.number().int().min(1024).max(65535).optional().default(10809),
+});
+
+app.get('/api/admin/xray', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ xray: getXraySummary() });
+});
+
+app.put('/api/admin/xray', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const parsed = xraySaveSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Некорректные параметры Xray', details: parsed.error.flatten() });
+    return;
+  }
+
+  const existing = getXraySettings();
+  const rawUri = parsed.data.vless_uri?.trim() || existing?.vless_uri || process.env.XRAY_VLESS_URI?.trim() || '';
+  if (!rawUri) {
+    res.status(400).json({ error: 'Вставьте ссылку подключения vless://...' });
+    return;
+  }
+  if (parsed.data.local_socks_port === parsed.data.local_http_port) {
+    res.status(400).json({ error: 'Локальные порты SOCKS5 и HTTP должны отличаться.' });
+    return;
+  }
+
+  try {
+    parseVlessUri(rawUri);
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Некорректная ссылка vless://' });
+    return;
+  }
+
+  saveXraySettings({
+    vless_uri: rawUri,
+    enabled: parsed.data.enabled,
+    auto_start: parsed.data.auto_start,
+    route_all: parsed.data.route_all,
+    local_socks_port: parsed.data.local_socks_port,
+    local_http_port: parsed.data.local_http_port,
+  });
+
+  res.json({ xray: getXraySummary() });
+});
+
+app.delete('/api/admin/xray', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  stopXrayProcess();
+  deleteXraySettings();
+  removeXrayConfigFile();
+  res.json({ xray: getXraySummary() });
+});
+
+app.post('/api/admin/xray/start', async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const xray = await startXrayProcess();
+    res.json({ xray });
+  } catch (err) {
+    res.status(409).json({
+      error: err instanceof Error ? err.message : 'Не удалось запустить Xray',
+      xray: getXraySummary(),
+    });
+  }
+});
+
+app.post('/api/admin/xray/stop', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ xray: stopXrayProcess() });
+});
+
+app.post('/api/admin/xray/test', async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const result = await testXrayConnection();
+    res.json({ result, xray: getXraySummary() });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Ошибка проверки соединения' });
+  }
+});
+
+app.get('/api/admin/xray/config', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const configText = getGeneratedXrayConfigText();
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="xray-config.json"');
+    res.send(configText);
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Конфигурация Xray не создана' });
+  }
 });
 
 // --- Admin Live Store Audit, DB Deployment Stats & Periodic Parsing Scheduler ---
@@ -1003,6 +1117,10 @@ async function startServer() {
     console.log(`Purged ${purged} legacy mock offers.`);
   }
   startCategoryScheduler();
+  autoStartXrayIfConfigured();
+
+  process.once('SIGTERM', () => stopXrayProcess());
+  process.once('SIGINT', () => stopXrayProcess());
 
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {

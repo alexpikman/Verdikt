@@ -1030,6 +1030,67 @@ export function saveSearchSettings(settings: SearchSettings): SearchSettings {
   return getSearchSettings();
 }
 
+export interface StoredXraySettings {
+  vless_uri: string;
+  enabled: boolean;
+  auto_start: boolean;
+  route_all: boolean;
+  local_socks_port: number;
+  local_http_port: number;
+  updated_at: string;
+}
+
+export function getXraySettings(): StoredXraySettings | null {
+  const row = db
+    .prepare('SELECT value_json, updated_at FROM app_settings WHERE key = ?')
+    .get('xray_proxy') as { value_json: string; updated_at: string } | undefined;
+  if (!row) return null;
+  try {
+    const parsed = JSON.parse(row.value_json) as Partial<StoredXraySettings>;
+    if (typeof parsed.vless_uri !== 'string' || !parsed.vless_uri.startsWith('vless://')) {
+      return null;
+    }
+    return {
+      vless_uri: parsed.vless_uri,
+      enabled: Boolean(parsed.enabled),
+      auto_start: Boolean(parsed.auto_start),
+      route_all: Boolean(parsed.route_all),
+      local_socks_port:
+        Number.isInteger(parsed.local_socks_port) && Number(parsed.local_socks_port) >= 1024 && Number(parsed.local_socks_port) <= 65535
+          ? Number(parsed.local_socks_port)
+          : 10808,
+      local_http_port:
+        Number.isInteger(parsed.local_http_port) && Number(parsed.local_http_port) >= 1024 && Number(parsed.local_http_port) <= 65535
+          ? Number(parsed.local_http_port)
+          : 10809,
+      updated_at: String(row.updated_at),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveXraySettings(input: Omit<StoredXraySettings, 'updated_at'>): StoredXraySettings {
+  const updatedAt = new Date().toISOString();
+  const payload: StoredXraySettings = {
+    vless_uri: input.vless_uri.trim(),
+    enabled: Boolean(input.enabled),
+    auto_start: Boolean(input.auto_start),
+    route_all: Boolean(input.route_all),
+    local_socks_port: Math.max(1024, Math.min(65535, Math.trunc(input.local_socks_port))),
+    local_http_port: Math.max(1024, Math.min(65535, Math.trunc(input.local_http_port))),
+    updated_at: updatedAt,
+  };
+  db.prepare(
+    'INSERT INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at',
+  ).run('xray_proxy', JSON.stringify(payload), updatedAt);
+  return payload;
+}
+
+export function deleteXraySettings(): void {
+  db.prepare('DELETE FROM app_settings WHERE key = ?').run('xray_proxy');
+}
+
 export function getDbPath(): string {
   return dbPath;
 }

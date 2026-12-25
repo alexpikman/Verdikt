@@ -3,6 +3,7 @@ import { Activity, ArrowLeft, KeyRound, LockKeyhole, LogOut, Settings2, Code2 } 
 import type { AdapterStatus, CategoryRecord, SourceRecord } from '../shared/types';
 import { AdminConsoleView } from './components/AdminConsoleView';
 import { AdminOpsView } from './components/AdminOpsView';
+import { AdminXrayPanel } from './components/AdminXrayPanel';
 import { PythonBlueprintView } from './components/PythonBlueprintView';
 import { DEFAULT_SEARCH_SETTINGS, type SearchSettings } from '../shared/settings';
 
@@ -189,7 +190,10 @@ export default function AdminApp() {
         </nav>
         {loginError && <p role="alert" className="text-xs text-red-600">{loginError}</p>}
         {section === 'settings' ? (
-          <AdminConsoleView categories={categories} sources={sources} onRefreshRegistry={refreshRegistry} dest={settings.dest} onDestChange={(value) => updateSettings({ dest: value })} minSimilarity={settings.minSimilarity} onMinSimilarityChange={(value) => updateSettings({ minSimilarity: value })} limit={settings.limit} onLimitChange={(value) => updateSettings({ limit: value })} adapterStatuses={adapterStatuses} weights={settings.weights} onWeightsChange={(value) => updateSettings({ weights: value })} onSaveSettings={handleSaveSettings} savingSettings={savingSettings} />
+          <div className="space-y-6">
+            <AdminXrayPanel />
+            <AdminConsoleView categories={categories} sources={sources} onRefreshRegistry={refreshRegistry} dest={settings.dest} onDestChange={(value) => updateSettings({ dest: value })} minSimilarity={settings.minSimilarity} onMinSimilarityChange={(value) => updateSettings({ minSimilarity: value })} limit={settings.limit} onLimitChange={(value) => updateSettings({ limit: value })} adapterStatuses={adapterStatuses} weights={settings.weights} onWeightsChange={(value) => updateSettings({ weights: value })} onSaveSettings={handleSaveSettings} savingSettings={savingSettings} />
+          </div>
         ) : section === 'ops' ? (
           <AdminOpsView categories={categories} />
         ) : section === 'categories' ? (
