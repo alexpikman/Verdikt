@@ -6,3 +6,9 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Runtime databases and SQLite journals must never be committed.
+data/*.db
+data/*.db-*
+**/data/*.db
+**/data/*.db-*
