@@ -17,6 +17,7 @@ import type {
   SourceType,
   VerdictSummary,
 } from '../shared/types';
+import { DEFAULT_SEARCH_SETTINGS, type SearchSettings } from '../shared/settings';
 import { rescoreSavedOffers } from './matcher';
 
 const defaultDbPath = path.resolve(process.cwd(), 'data', 'pqmarket.db');
@@ -58,6 +59,12 @@ db.exec(`
     notes TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
   );
 
   CREATE TABLE IF NOT EXISTS search_runs (
@@ -890,6 +897,36 @@ export function rescoreRun(
     offers: rescored,
     updatedCount: rescored.length,
   };
+}
+
+export function getSearchSettings(): SearchSettings {
+  const row = db.prepare('SELECT value_json FROM app_settings WHERE key = ?').get('search') as
+    | { value_json: string }
+    | undefined;
+  if (!row) return DEFAULT_SEARCH_SETTINGS;
+  try {
+    const value = JSON.parse(row.value_json) as Partial<SearchSettings>;
+    const weights = value.weights ?? DEFAULT_SEARCH_SETTINGS.weights;
+    return {
+      dest: Number.isInteger(value.dest) ? Number(value.dest) : DEFAULT_SEARCH_SETTINGS.dest,
+      minSimilarity: typeof value.minSimilarity === 'number' ? Math.max(0, Math.min(90, value.minSimilarity)) : DEFAULT_SEARCH_SETTINGS.minSimilarity,
+      limit: typeof value.limit === 'number' ? Math.max(4, Math.min(16, Math.round(value.limit))) : DEFAULT_SEARCH_SETTINGS.limit,
+      weights: {
+        price: typeof weights.price === 'number' ? Math.max(0, Math.min(100, weights.price)) : DEFAULT_SEARCH_SETTINGS.weights.price,
+        rating: typeof weights.rating === 'number' ? Math.max(0, Math.min(100, weights.rating)) : DEFAULT_SEARCH_SETTINGS.weights.rating,
+        delivery: typeof weights.delivery === 'number' ? Math.max(0, Math.min(100, weights.delivery)) : DEFAULT_SEARCH_SETTINGS.weights.delivery,
+      },
+    };
+  } catch {
+    return DEFAULT_SEARCH_SETTINGS;
+  }
+}
+
+export function saveSearchSettings(settings: SearchSettings): SearchSettings {
+  db.prepare(
+    'INSERT INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at',
+  ).run('search', JSON.stringify(settings), new Date().toISOString());
+  return getSearchSettings();
 }
 
 export function getDbPath(): string {
