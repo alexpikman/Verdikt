@@ -21,12 +21,10 @@ import type {
   MarketplaceId,
   ProductOffer,
   ReviewInsight,
-  ScoringWeights,
   SearchRun,
   SourceRecord,
   VerdictSummary,
 } from '../shared/types';
-import { readSearchSettings } from './lib/searchSettings';
 import { ComparisonTable, type SortKey } from './components/ComparisonTable';
 import { PriceHistoryChart } from './components/PriceHistoryChart';
 import { ReviewIntelligence } from './components/ReviewIntelligence';
@@ -67,10 +65,6 @@ export default function App() {
 
   // Search & scoring state
   const [query, setQuery] = useState<string>('');
-  const [dest] = useState<number>(() => readSearchSettings().dest);
-  const [minSimilarity] = useState<number>(() => readSearchSettings().minSimilarity);
-  const [limit] = useState<number>(() => readSearchSettings().limit);
-  const [weights] = useState<ScoringWeights>(() => readSearchSettings().weights);
 
   // Active live comparison state
   const [currentRunId, setCurrentRunId] = useState<number | null>(null);
@@ -232,10 +226,6 @@ export default function App() {
           body: JSON.stringify({
             query: targetQuery,
             category_id: targetCat,
-            limit,
-            dest,
-            weights,
-            min_similarity: minSimilarity,
           }),
         });
         const data = (await res.json().catch(() => ({}))) as CompareResponse & { error?: string };
@@ -264,7 +254,7 @@ export default function App() {
         setLoadingCompare(false);
       }
     },
-    [activeCategoryId, dest, fetchRuns, limit, minSimilarity, openSkuHistory, query, weights],
+    [activeCategoryId, fetchRuns, openSkuHistory, query],
   );
 
   useEffect(() => {
