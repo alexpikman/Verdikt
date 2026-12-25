@@ -25,6 +25,8 @@ interface AdminConsoleViewProps {
   adapterStatuses: AdapterStatus[];
   weights: ScoringWeights;
   onWeightsChange: (value: ScoringWeights) => void;
+  onSaveSettings: () => Promise<void>;
+  savingSettings: boolean;
 }
 
 const COLOR_SWATCHES = [
@@ -60,6 +62,8 @@ export function AdminConsoleView({
   adapterStatuses,
   weights,
   onWeightsChange,
+  onSaveSettings,
+  savingSettings,
 }: AdminConsoleViewProps) {
   const [filterCat, setFilterCat] = useState<string>('all');
   const [error, setError] = useState<string | null>(null);
@@ -603,7 +607,7 @@ export function AdminConsoleView({
       <section className="bg-white dark:bg-[#121821] border border-[#E3E7EE] dark:border-[#222C3A] rounded-xl p-5 space-y-4">
         <div>
           <h3 className="text-sm font-bold text-[#111827] dark:text-[#E8EDF3]">Правила итогового сравнения</h3>
-          <p className="mt-1 text-xs text-[#64748B] dark:text-[#94A3B8]">Настройте приоритет цены, рейтинга и скорости доставки. Изменения применятся к следующим поискам в этом браузере.</p>
+          <p className="mt-1 text-xs text-[#64748B] dark:text-[#94A3B8]">Настройте глобальные параметры поиска. После сохранения они применяются ко всем новым запросам пользователей.</p>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
           {([
@@ -618,6 +622,11 @@ export function AdminConsoleView({
               <input type="range" min={0} max={100} value={weights[key]} onChange={(event) => onWeightsChange({ ...weights, [key]: Number(event.target.value) })} className="pq-slider w-full" />
             </label>
           ))}
+        </div>
+        <div className="flex justify-end border-t border-[#E3E7EE] dark:border-[#222C3A] pt-4">
+          <button type="button" onClick={() => void onSaveSettings()} disabled={savingSettings} className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#005BFF] hover:bg-[#0049D8] disabled:opacity-60 text-white text-xs font-bold">
+            {savingSettings ? 'Сохраняем…' : 'Сохранить настройки'}
+          </button>
         </div>
       </section>
     </div>
