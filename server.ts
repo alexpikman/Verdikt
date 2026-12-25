@@ -111,7 +111,7 @@ app.post('/api/admin/auth/login', (req, res) => {
   const password = typeof body.password === 'string' ? body.password : '';
   const salt = process.env.ADMIN_PASSWORD_SALT || 'verdikt-admin-password-v1';
   const usernameOk = constantTimeEqual(username, ADMIN_USERNAME);
-  const passwordOk = constantTimeEqual(
+  const passwordOk = password.length <= 256 && constantTimeEqual(
     scryptSync(password, salt, 64).toString('hex'),
     scryptSync(ADMIN_PASSWORD, salt, 64).toString('hex'),
   );
@@ -286,6 +286,14 @@ app.get('/api/image-proxy', async (req, res) => {
 });
 
 
+function normalizeDomain(value: string): string {
+  let domain = value.trim();
+  if (domain.startsWith('https://')) domain = domain.slice(8);
+  else if (domain.startsWith('http://')) domain = domain.slice(7);
+  while (domain.endsWith('/')) domain = domain.slice(0, -1);
+  return domain;
+}
+
 /* Public read-only registry: expose only enabled sources needed by the search UI. */
 app.get('/api/categories', (_req, res) => {
   res.json({ categories: listCategories() });
@@ -344,7 +352,7 @@ app.post('/api/admin/sources', (req, res) => {
   try {
     const created = createSource({
       name: parsed.data.name,
-      domain: parsed.data.domain.replace(/^https?:[/][/]/i, '').replace(/[/]+$/, ''),
+      domain: normalizeDomain(parsed.data.domain),
       category_id: parsed.data.category_id,
       source_type: parsed.data.source_type,
       parser_mode: parsed.data.parser_mode,
@@ -372,7 +380,7 @@ app.patch('/api/admin/sources/:id', (req, res) => {
     return;
   }
   const patch = { ...parsed.data };
-  if (patch.domain) patch.domain = patch.domain.replace(/^https?:[/][/]/i, '').replace(/[/]+$/, '');
+  if (patch.domain) patch.domain = normalizeDomain(patch.domain);
   const updated = updateSource(id, patch);
   if (!updated) {
     res.status(404).json({ error: 'Площадка не найдена' });
