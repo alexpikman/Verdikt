@@ -629,7 +629,7 @@ app.get('/api/runs/:run_id', (req, res) => {
   res.json(details);
 });
 
-app.post('/api/rescore/:run_id', (req, res) => {
+app.post('/api/admin/rescore/:run_id', (req, res) => {
   const runId = Number(req.params.run_id);
   if (!Number.isInteger(runId) || runId <= 0) {
     res.status(400).json({ error: 'Некорректный run_id' });
