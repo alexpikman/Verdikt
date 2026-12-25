@@ -264,7 +264,7 @@ export default function App() {
         setLoadingCompare(false);
       }
     },
-    [activeCategoryId, dest, fetchRuns, limit, minSimilarity, openSkuHistory, proxyUrl, query, weights],
+    [activeCategoryId, dest, fetchRuns, limit, minSimilarity, openSkuHistory, query, weights],
   );
 
   useEffect(() => {
