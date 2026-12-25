@@ -126,7 +126,9 @@ export default function App() {
       const [cRes, sRes] = await Promise.all([fetch('/api/categories'), fetch('/api/sources')]);
       if (cRes.ok) {
         const cData = (await cRes.json()) as { categories?: CategoryRecord[] };
-        setCategories(cData.categories ?? []);
+        const enabledCategories = cData.categories ?? [];
+        setCategories(enabledCategories);
+        setActiveCategoryId((current) => enabledCategories.some((category) => category.id === current) ? current : enabledCategories[0]?.id ?? '');
       }
       if (sRes.ok) {
         const sData = (await sRes.json()) as { sources?: SourceRecord[] };
@@ -211,6 +213,10 @@ export default function App() {
     async (overrideQuery?: string, overrideCat?: string) => {
       const targetQuery = (overrideQuery ?? query).trim();
       const targetCat = overrideCat ?? activeCategoryId;
+      if (!categories.some((category) => category.id === targetCat)) {
+        setApiError('Сейчас нет доступных категорий для поиска. Включите категорию в административном реестре.');
+        return;
+      }
       if (targetQuery.length < 2) {
         setApiError('Введите название товара, услуги, объекта или артикул Wildberries');
         return;
@@ -254,7 +260,7 @@ export default function App() {
         setLoadingCompare(false);
       }
     },
-    [activeCategoryId, fetchRuns, openSkuHistory, query],
+    [activeCategoryId, categories, fetchRuns, openSkuHistory, query],
   );
 
   useEffect(() => {
@@ -455,6 +461,7 @@ export default function App() {
                     </button>
                   );
                 })}
+                {categories.length === 0 && <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">Категории пока скрыты. Администратор может включить их в реестре.</p>}
               </div>
 
               <form
@@ -476,7 +483,7 @@ export default function App() {
                 </div>
                 <button
                   type="submit"
-                  disabled={loadingCompare}
+                  disabled={loadingCompare || categories.length === 0}
                   className="h-12 px-7 text-sm font-bold text-white bg-gradient-to-r from-[#CB11AB] via-[#6D28D9] to-[#005BFF] hover:opacity-95 disabled:opacity-60 rounded-xl transition-opacity whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-2 shadow-sm"
                 >
                   <RefreshCw className={`w-4 h-4 ${loadingCompare ? 'animate-spin' : ''}`} />
