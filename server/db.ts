@@ -3,7 +3,10 @@ import fs from 'fs';
 import path from 'path';
 import type {
   AdapterStatus,
+  AuditProbeResult,
   CategoryRecord,
+  CompareResponse,
+  DbStats,
   GroundedSource,
   HistoryPoint,
   HistoryResponse,
@@ -11,6 +14,7 @@ import type {
   ParserMode,
   ProductOffer,
   ReviewInsight,
+  ScheduledTaskRecord,
   ScoringWeights,
   SearchRun,
   SourceRecord,
@@ -135,6 +139,50 @@ db.exec(`
     UNIQUE (marketplace, sku, captured_at)
   );
 
+  CREATE TABLE IF NOT EXISTS schema_migrations (
+    version INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    applied_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS search_cache (
+    cache_key TEXT PRIMARY KEY,
+    category_id TEXT NOT NULL,
+    query TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS scheduled_tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    category_id TEXT NOT NULL,
+    query TEXT NOT NULL,
+    interval_minutes INTEGER NOT NULL DEFAULT 360,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    last_run_at TEXT,
+    next_run_at TEXT NOT NULL,
+    last_status TEXT NOT NULL DEFAULT 'idle',
+    last_offers_count INTEGER NOT NULL DEFAULT 0,
+    last_reviews_count INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS audit_logs (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    domain TEXT NOT NULL,
+    category_id TEXT NOT NULL,
+    parser_type TEXT NOT NULL,
+    status TEXT NOT NULL,
+    http_status INTEGER,
+    latency_ms INTEGER NOT NULL,
+    details TEXT NOT NULL,
+    checked_at TEXT NOT NULL
+  );
+
   CREATE INDEX IF NOT EXISTS idx_offers_history_sku
     ON offers_history (marketplace, sku, captured_at);
   CREATE INDEX IF NOT EXISTS idx_offers_history_run
@@ -143,6 +191,10 @@ db.exec(`
     ON external_price_history (marketplace, sku, captured_at);
   CREATE INDEX IF NOT EXISTS idx_sources_category
     ON sources_registry (category_id, enabled);
+  CREATE INDEX IF NOT EXISTS idx_search_cache_expires
+    ON search_cache (expires_at);
+  CREATE INDEX IF NOT EXISTS idx_scheduled_due
+    ON scheduled_tasks (enabled, next_run_at);
 `);
 
 function ensureColumn(table: string, column: string, definition: string): boolean {
@@ -305,13 +357,42 @@ export function seedDefaultRegistryIfEmpty() {
     });
     tx();
   }
+
+  // Track schema migrations cleanly
+  const migCount = (db.prepare(`SELECT COUNT(*) AS cnt FROM schema_migrations WHERE version = 2`).get() as { cnt: number }).cnt;
+  if (migCount === 0) {
+    const now = new Date().toISOString();
+    db.prepare(`INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (1, 'initial_verdikt_schema', ?)`).run(now);
+    db.prepare(`INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (2, 'cache_scheduler_audit_tables', ?)`).run(now);
+  }
+
+  // Seed default gentle periodic monitoring tasks (zero Gemini quota: direct WB/YM/Otzovik)
+  const taskCount = (db.prepare(`SELECT COUNT(*) AS cnt FROM scheduled_tasks`).get() as { cnt: number }).cnt;
+  if (taskCount === 0) {
+    const nowIso = new Date().toISOString();
+    const soonIso = new Date(Date.now() + 2 * 60 * 1000).toISOString();
+    const laterIso = new Date(Date.now() + 180 * 60 * 1000).toISOString();
+    const insTask = db.prepare(`
+      INSERT INTO scheduled_tasks (
+        category_id, query, interval_minutes, enabled, next_run_at, last_status, created_at
+      ) VALUES (?, ?, ?, ?, ?, 'idle', ?)
+    `);
+    insTask.run('products', 'наушники', 360, 1, soonIso, nowIso);
+    insTask.run('products', '211695539, 208857845', 720, 1, laterIso, nowIso);
+    insTask.run('products', 'беспроводная клавиатура', 720, 0, laterIso, nowIso);
+  }
 }
 
 export function purgeLegacyMockData(): number {
   const tx = db.transaction(() => {
     const delOffers = db.prepare(`DELETE FROM offers_history WHERE is_mock = 1`).run();
     db.prepare(
-      `DELETE FROM search_runs WHERE allow_mock = 1 OR id NOT IN (SELECT DISTINCT run_id FROM offers_history)`,
+      `DELETE FROM search_runs
+       WHERE allow_mock = 1
+          OR (
+            id NOT IN (SELECT DISTINCT run_id FROM offers_history)
+            AND (reviews_json IS NULL OR reviews_json = '[]' OR reviews_json = '')
+          )`,
     ).run();
     return Number(delOffers.changes ?? 0);
   });
@@ -952,3 +1033,262 @@ export function saveSearchSettings(settings: SearchSettings): SearchSettings {
 export function getDbPath(): string {
   return dbPath;
 }
+
+// --- Search Cache (prevents burning Gemini 429 quota on repeated queries) ---
+export function getCachedSearch(cacheKey: string): CompareResponse | null {
+  const row = db
+    .prepare(`SELECT payload_json, expires_at FROM search_cache WHERE cache_key = ?`)
+    .get(cacheKey) as { payload_json: string; expires_at: string } | undefined;
+  if (!row) return null;
+  if (new Date(row.expires_at).getTime() <= Date.now()) {
+    db.prepare(`DELETE FROM search_cache WHERE cache_key = ?`).run(cacheKey);
+    return null;
+  }
+  try {
+    return JSON.parse(row.payload_json) as CompareResponse;
+  } catch {
+    return null;
+  }
+}
+
+export function setCachedSearch(
+  cacheKey: string,
+  categoryId: string,
+  query: string,
+  payload: CompareResponse,
+  ttlMinutes = 360,
+): void {
+  const now = Date.now();
+  const createdAt = new Date(now).toISOString();
+  const expiresAt = new Date(now + ttlMinutes * 60 * 1000).toISOString();
+  db.prepare(
+    `INSERT INTO search_cache (cache_key, category_id, query, payload_json, expires_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(cache_key) DO UPDATE SET
+       payload_json = excluded.payload_json,
+       expires_at = excluded.expires_at,
+       created_at = excluded.created_at`,
+  ).run(cacheKey, categoryId, query, JSON.stringify(payload), expiresAt, createdAt);
+}
+
+export function clearSearchCache(): number {
+  const info = db.prepare(`DELETE FROM search_cache`).run();
+  return Number(info.changes ?? 0);
+}
+
+// --- Scheduled Category Parsing CRUD ---
+function rowToScheduledTask(row: Record<string, unknown>): ScheduledTaskRecord {
+  return {
+    id: Number(row.id),
+    category_id: String(row.category_id),
+    query: String(row.query),
+    interval_minutes: Number(row.interval_minutes),
+    enabled: Boolean(row.enabled),
+    last_run_at: row.last_run_at ? String(row.last_run_at) : null,
+    next_run_at: String(row.next_run_at),
+    last_status: String(row.last_status ?? 'idle') as ScheduledTaskRecord['last_status'],
+    last_offers_count: Number(row.last_offers_count ?? 0),
+    last_reviews_count: Number(row.last_reviews_count ?? 0),
+    last_error: row.last_error ? String(row.last_error) : null,
+    created_at: String(row.created_at),
+  };
+}
+
+export function listScheduledTasks(): ScheduledTaskRecord[] {
+  const rows = db
+    .prepare(`SELECT * FROM scheduled_tasks ORDER BY enabled DESC, id ASC`)
+    .all() as Array<Record<string, unknown>>;
+  return rows.map(rowToScheduledTask);
+}
+
+export function getScheduledTaskById(id: number): ScheduledTaskRecord | null {
+  const row = db.prepare(`SELECT * FROM scheduled_tasks WHERE id = ?`).get(id) as
+    | Record<string, unknown>
+    | undefined;
+  return row ? rowToScheduledTask(row) : null;
+}
+
+export function getDueScheduledTasks(nowIso = new Date().toISOString()): ScheduledTaskRecord[] {
+  const rows = db
+    .prepare(
+      `SELECT * FROM scheduled_tasks WHERE enabled = 1 AND last_status != 'running' AND next_run_at <= ? ORDER BY next_run_at ASC LIMIT 3`,
+    )
+    .all(nowIso) as Array<Record<string, unknown>>;
+  return rows.map(rowToScheduledTask);
+}
+
+export function createScheduledTask(input: {
+  category_id: string;
+  query: string;
+  interval_minutes: number;
+  enabled?: boolean;
+}): ScheduledTaskRecord {
+  const now = new Date();
+  const nextRun = new Date(now.getTime() + 60 * 1000).toISOString();
+  const info = db
+    .prepare(
+      `INSERT INTO scheduled_tasks (
+        category_id, query, interval_minutes, enabled, next_run_at, last_status, created_at
+      ) VALUES (?, ?, ?, ?, ?, 'idle', ?)`,
+    )
+    .run(
+      input.category_id,
+      input.query.trim(),
+      Math.max(15, Math.min(10080, Math.round(input.interval_minutes))),
+      input.enabled === false ? 0 : 1,
+      nextRun,
+      now.toISOString(),
+    );
+  return getScheduledTaskById(Number(info.lastInsertRowid))!;
+}
+
+export function updateScheduledTask(
+  id: number,
+  patch: Partial<{
+    query: string;
+    interval_minutes: number;
+    enabled: boolean;
+    category_id: string;
+  }>,
+): ScheduledTaskRecord | null {
+  const current = getScheduledTaskById(id);
+  if (!current) return null;
+  const interval =
+    patch.interval_minutes !== undefined
+      ? Math.max(15, Math.min(10080, Math.round(patch.interval_minutes)))
+      : current.interval_minutes;
+  db.prepare(
+    `UPDATE scheduled_tasks
+     SET category_id = ?, query = ?, interval_minutes = ?, enabled = ?
+     WHERE id = ?`,
+  ).run(
+    patch.category_id ?? current.category_id,
+    patch.query !== undefined ? patch.query.trim() : current.query,
+    interval,
+    patch.enabled !== undefined ? (patch.enabled ? 1 : 0) : current.enabled ? 1 : 0,
+    id,
+  );
+  return getScheduledTaskById(id);
+}
+
+export function markScheduledTaskRunning(id: number): void {
+  db.prepare(`UPDATE scheduled_tasks SET last_status = 'running', last_error = NULL WHERE id = ?`).run(id);
+}
+
+export function recordScheduledTaskResult(
+  id: number,
+  result: {
+    status: 'ok' | 'partial' | 'error';
+    offersCount: number;
+    reviewsCount: number;
+    error: string | null;
+  },
+): void {
+  const task = getScheduledTaskById(id);
+  if (!task) return;
+  const now = Date.now();
+  const lastRunAt = new Date(now).toISOString();
+  const nextRunAt = new Date(now + task.interval_minutes * 60 * 1000).toISOString();
+  db.prepare(
+    `UPDATE scheduled_tasks
+     SET last_run_at = ?, next_run_at = ?, last_status = ?, last_offers_count = ?, last_reviews_count = ?, last_error = ?
+     WHERE id = ?`,
+  ).run(
+    lastRunAt,
+    nextRunAt,
+    result.status,
+    result.offersCount,
+    result.reviewsCount,
+    result.error,
+    id,
+  );
+}
+
+export function deleteScheduledTask(id: number): boolean {
+  const info = db.prepare(`DELETE FROM scheduled_tasks WHERE id = ?`).run(id);
+  return info.changes > 0;
+}
+
+// --- Audit Logs ---
+export function saveAuditLogs(results: AuditProbeResult[]): void {
+  const stmt = db.prepare(`
+    INSERT INTO audit_logs (
+      id, name, domain, category_id, parser_type, status, http_status, latency_ms, details, checked_at
+    ) VALUES (
+      @id, @name, @domain, @category_id, @parser_type, @status, @http_status, @latency_ms, @details, @checked_at
+    )
+    ON CONFLICT(id) DO UPDATE SET
+      status = excluded.status,
+      http_status = excluded.http_status,
+      latency_ms = excluded.latency_ms,
+      details = excluded.details,
+      checked_at = excluded.checked_at
+  `);
+  const tx = db.transaction(() => {
+    for (const r of results) stmt.run(r);
+  });
+  tx();
+}
+
+export function getLatestAuditLogs(): AuditProbeResult[] {
+  const rows = db
+    .prepare(`SELECT * FROM audit_logs ORDER BY category_id ASC, name ASC`)
+    .all() as Array<Record<string, unknown>>;
+  return rows.map((r) => ({
+    id: String(r.id),
+    name: String(r.name),
+    domain: String(r.domain),
+    category_id: String(r.category_id),
+    parser_type: String(r.parser_type) as AuditProbeResult['parser_type'],
+    status: String(r.status) as AuditProbeResult['status'],
+    http_status: r.http_status === null || r.http_status === undefined ? null : Number(r.http_status),
+    latency_ms: Number(r.latency_ms ?? 0),
+    details: String(r.details ?? ''),
+    checked_at: String(r.checked_at),
+  }));
+}
+
+// --- Database Health & WAL Checkpoint ---
+function countTable(tableName: string): number {
+  const row = db.prepare(`SELECT COUNT(*) AS cnt FROM ${tableName}`).get() as { cnt: number };
+  return Number(row.cnt ?? 0);
+}
+
+export function getDatabaseStats(): DbStats {
+  const fileSize = fs.existsSync(dbPath) ? fs.statSync(dbPath).size : 0;
+  const walPath = `${dbPath}-wal`;
+  const walSize = fs.existsSync(walPath) ? fs.statSync(walPath).size : 0;
+  const journalRow = db.pragma('journal_mode', { simple: true });
+  const schemaRow = db
+    .prepare(`SELECT COALESCE(MAX(version), 1) AS v FROM schema_migrations`)
+    .get() as { v: number };
+  const lastRunRow = db
+    .prepare(`SELECT created_at FROM search_runs ORDER BY id DESC LIMIT 1`)
+    .get() as { created_at: string } | undefined;
+
+  return {
+    engine: 'SQLite 3 (better-sqlite3)',
+    file_name: path.basename(dbPath),
+    file_size_bytes: fileSize,
+    wal_size_bytes: walSize,
+    journal_mode: String(journalRow ?? 'wal'),
+    schema_version: Number(schemaRow.v ?? 1),
+    tables: {
+      categories: countTable('categories'),
+      sources_registry: countTable('sources_registry'),
+      search_runs: countTable('search_runs'),
+      offers_history: countTable('offers_history'),
+      external_price_history: countTable('external_price_history'),
+      search_cache: countTable('search_cache'),
+      scheduled_tasks: countTable('scheduled_tasks'),
+      audit_logs: countTable('audit_logs'),
+    },
+    last_run_at: lastRunRow?.created_at ?? null,
+  };
+}
+
+export function checkpointDatabase(): DbStats {
+  db.pragma('wal_checkpoint(TRUNCATE)');
+  return getDatabaseStats();
+}
+

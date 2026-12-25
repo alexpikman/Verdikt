@@ -13,6 +13,68 @@ import { buildWbImageUrls, extractWbSkus } from './adapters/wildberries';
 import { formatDeliveryText } from './adapters/base';
 
 let cachedAi: GoogleGenAI | null = null;
+let geminiCooldownUntil = 0;
+
+export function getGeminiCooldownSecondsLeft(): number {
+  const leftMs = geminiCooldownUntil - Date.now();
+  return leftMs > 0 ? Math.ceil(leftMs / 1000) : 0;
+}
+
+export function buildDeterministicVerdict(params: {
+  query: string;
+  offers: RawMarketplaceOffer[];
+  reviewInsights: ReviewInsight[];
+  note?: string;
+}): VerdictSummary {
+  const priced = params.offers.filter((o) => o.price > 0).sort((a, b) => a.price - b.price);
+  const rated = params.offers.filter((o) => o.rating > 0).sort((a, b) => b.rating - a.rating);
+  const cheapest = priced[0];
+  const bestRated = rated[0];
+  const lowTrustReviews = params.reviewInsights.filter((r) => r.authenticity_level === 'low').length;
+
+  const takeaways: string[] = [];
+  if (cheapest) {
+    takeaways.push(
+      `Минимум цены: ${cheapest.price.toLocaleString('ru-RU')} ₽ (${cheapest.platform_name ?? cheapest.marketplace})`,
+    );
+  }
+  if (priced.length >= 2) {
+    const maxP = priced[priced.length - 1].price;
+    const diff = maxP - cheapest.price;
+    if (diff > 0) {
+      takeaways.push(`Разброс цен в выдаче: ${diff.toLocaleString('ru-RU')} ₽`);
+    }
+  }
+  if (params.reviewInsights.length > 0) {
+    takeaways.push(`Найдено ${params.reviewInsights.length} реальных страниц отзывов на Отзовике`);
+  }
+
+  return {
+    headline: cheapest
+      ? `Найдено ${params.offers.length} реальных предложений по «${params.query}»: минимум от ${cheapest.price.toLocaleString('ru-RU')} ₽.`
+      : params.reviewInsights.length > 0
+        ? `Найдено ${params.reviewInsights.length} реальных страниц отзывов по «${params.query}» на Отзовике.`
+        : `По запросу «${params.query}» прямые источники не вернули предложений.`,
+    best_overall: cheapest
+      ? `Лучшее прямое предложение по цене: ${cheapest.title} — ${cheapest.price.toLocaleString('ru-RU')} ₽ (${cheapest.platform_name ?? cheapest.marketplace}).`
+      : 'Перейдите по реальным ссылкам на Отзовик ниже, чтобы изучить опыт покупателей перед покупкой.',
+    cheapest_note: cheapest
+      ? `Самая низкая цена: ${cheapest.price.toLocaleString('ru-RU')} ₽${params.note ? ` · ${params.note}` : ''}`
+      : 'Цены от прямых магазинов временно ограничены антиботом.',
+    quality_note: bestRated
+      ? `Самый высокий рейтинг: ${bestRated.rating.toFixed(1)} (${bestRated.reviews_count} отз.) — ${bestRated.title.slice(0, 60)}.`
+      : params.reviewInsights.length > 0
+        ? `Внешняя репутация собрана с otzovik.com (${params.reviewInsights[0].rating_text}).`
+        : 'Оценки появятся после загрузки карточек или повторной попытки.',
+    fake_reviews_alert:
+      lowTrustReviews > 0
+        ? `Обнаружено ${lowTrustReviews} карточек отзывов с малой выборкой или повышенным риском субъективности.`
+        : params.reviewInsights.length > 0
+          ? 'Внешние отзывы с Отзовика не показывают явных признаков массовой накрутки; проверьте текст конкретного отзыва ниже.'
+          : 'Для проверки конкретного текста отзыва вставьте его в анализатор накрутки ниже.',
+    key_takeaways: takeaways.slice(0, 4),
+  };
+}
 
 function getAiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -198,13 +260,27 @@ ${reviewListText || '- otzovik.com, irecommend.ru, yandex.ru/maps, 2gis.ru'}
   }
 }`;
 
-  const interaction = await ai.interactions.create({
-    model: 'gemini-helium',
-    system_instruction: systemInstruction,
-    input: prompt,
-    tools: [{ type: 'google_search' }],
-    store: false,
-  });
+  const cooldownLeft = getGeminiCooldownSecondsLeft();
+  if (cooldownLeft > 0) {
+    throw new Error(`429 Cooldown active: подождите ${cooldownLeft} сек перед повторным обращением к Gemini Search.`);
+  }
+
+  let interaction;
+  try {
+    interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      system_instruction: systemInstruction,
+      input: prompt,
+      tools: [{ type: 'google_search' }],
+      store: false,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('429') || msg.toLowerCase().includes('quota') || msg.toLowerCase().includes('rate limit')) {
+      geminiCooldownUntil = Date.now() + 60 * 1000;
+    }
+    throw err;
+  }
 
   const latencyMs = Date.now() - started;
   const rawText = interaction.output_text ?? '';

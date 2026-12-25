@@ -124,16 +124,28 @@ export function AdminConsoleView({
   };
 
   const handleToggleSource = async (source: SourceRecord) => {
-    await fetch(`/api/admin/sources/${source.id}`, {
+    setError(null);
+    const res = await fetch(`/api/admin/sources/${source.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ enabled: !source.enabled }),
     });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) {
+      setError(data.error ?? 'Не удалось изменить статус площадки');
+      return;
+    }
     await onRefreshRegistry();
   };
 
   const handleDeleteSource = async (id: number) => {
-    await fetch(`/api/admin/sources/${id}`, { method: 'DELETE' });
+    setError(null);
+    const res = await fetch(`/api/admin/sources/${id}`, { method: 'DELETE' });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) {
+      setError(data.error ?? 'Не удалось удалить площадку');
+      return;
+    }
     await onRefreshRegistry();
   };
 

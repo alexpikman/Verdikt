@@ -245,3 +245,52 @@ export interface BlueprintFileEntry {
   size: number;
   category: 'backend' | 'frontend' | 'docs';
 }
+
+export interface AuditProbeResult {
+  id: string;
+  name: string;
+  domain: string;
+  category_id: string;
+  parser_type: 'direct_json' | 'direct_html' | 'playwright_needed' | 'api_key_needed' | 'grounded_search';
+  status: 'ok' | 'captcha' | 'blocked' | 'unreachable' | 'rate_limited' | 'error';
+  http_status: number | null;
+  latency_ms: number;
+  details: string;
+  checked_at: string;
+}
+
+export interface DbStats {
+  engine: string;
+  file_name: string;
+  file_size_bytes: number;
+  wal_size_bytes: number;
+  journal_mode: string;
+  schema_version: number;
+  tables: {
+    categories: number;
+    sources_registry: number;
+    search_runs: number;
+    offers_history: number;
+    external_price_history: number;
+    search_cache: number;
+    scheduled_tasks: number;
+    audit_logs: number;
+  };
+  last_run_at: string | null;
+}
+
+export interface ScheduledTaskRecord {
+  id: number;
+  category_id: string;
+  query: string;
+  interval_minutes: number;
+  enabled: boolean;
+  last_run_at: string | null;
+  next_run_at: string;
+  last_status: 'idle' | 'running' | 'ok' | 'partial' | 'error';
+  last_offers_count: number;
+  last_reviews_count: number;
+  last_error: string | null;
+  created_at: string;
+}
+

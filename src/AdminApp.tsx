@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, KeyRound, LockKeyhole, LogOut, Settings2, Code2 } from 'lucide-react';
+import { Activity, ArrowLeft, KeyRound, LockKeyhole, LogOut, Settings2, Code2 } from 'lucide-react';
 import type { AdapterStatus, CategoryRecord, SourceRecord } from '../shared/types';
 import { AdminConsoleView } from './components/AdminConsoleView';
+import { AdminOpsView } from './components/AdminOpsView';
 import { PythonBlueprintView } from './components/PythonBlueprintView';
 import { DEFAULT_SEARCH_SETTINGS, type SearchSettings } from '../shared/settings';
 
-type AdminSection = 'settings' | 'categories' | 'blueprints';
+type AdminSection = 'settings' | 'ops' | 'categories' | 'blueprints';
 
 export default function AdminApp() {
   const [checking, setChecking] = useState(true);
@@ -180,15 +181,18 @@ export default function AdminApp() {
         </div>
       </header>
       <main className="w-full max-w-[1380px] mx-auto px-4 sm:px-6 py-6 space-y-5 flex-1">
-        <nav className="flex gap-2 border-b border-[#E3E7EE] dark:border-[#222C3A]">
+        <nav className="flex flex-wrap gap-2 border-b border-[#E3E7EE] dark:border-[#222C3A]">
           <button onClick={() => setSection('settings')} className={`px-4 py-3 text-sm font-semibold border-b-2 ${section === 'settings' ? 'border-[#005BFF] text-[#005BFF]' : 'border-transparent text-[#64748B]'}`}><Settings2 className="inline w-4 h-4 mr-2" />Настройки системы</button>
+          <button onClick={() => setSection('ops')} className={`px-4 py-3 text-sm font-semibold border-b-2 ${section === 'ops' ? 'border-[#005BFF] text-[#005BFF]' : 'border-transparent text-[#64748B]'}`}><Activity className="inline w-4 h-4 mr-2" />Мониторинг и БД</button>
           <button onClick={() => setSection('categories')} className={`px-4 py-3 text-sm font-semibold border-b-2 ${section === 'categories' ? 'border-[#005BFF] text-[#005BFF]' : 'border-transparent text-[#64748B]'}`}>Реестр категорий</button>
           <button onClick={() => setSection('blueprints')} className={`px-4 py-3 text-sm font-semibold border-b-2 ${section === 'blueprints' ? 'border-[#005BFF] text-[#005BFF]' : 'border-transparent text-[#64748B]'}`}><Code2 className="inline w-4 h-4 mr-2" />Техническая схема</button>
         </nav>
         {loginError && <p role="alert" className="text-xs text-red-600">{loginError}</p>}
         {section === 'settings' ? (
           <AdminConsoleView categories={categories} sources={sources} onRefreshRegistry={refreshRegistry} dest={settings.dest} onDestChange={(value) => updateSettings({ dest: value })} minSimilarity={settings.minSimilarity} onMinSimilarityChange={(value) => updateSettings({ minSimilarity: value })} limit={settings.limit} onLimitChange={(value) => updateSettings({ limit: value })} adapterStatuses={adapterStatuses} weights={settings.weights} onWeightsChange={(value) => updateSettings({ weights: value })} onSaveSettings={handleSaveSettings} savingSettings={savingSettings} />
-                ) : section === 'categories' ? (
+        ) : section === 'ops' ? (
+          <AdminOpsView categories={categories} />
+        ) : section === 'categories' ? (
           <AdminConsoleView categories={categories} sources={sources} onRefreshRegistry={refreshRegistry} dest={settings.dest} onDestChange={(value) => updateSettings({ dest: value })} minSimilarity={settings.minSimilarity} onMinSimilarityChange={(value) => updateSettings({ minSimilarity: value })} limit={settings.limit} onLimitChange={(value) => updateSettings({ limit: value })} adapterStatuses={adapterStatuses} weights={settings.weights} onWeightsChange={(value) => updateSettings({ weights: value })} onSaveSettings={handleSaveSettings} savingSettings={savingSettings} categoriesOnly />
         ) : <PythonBlueprintView />}
       </main>

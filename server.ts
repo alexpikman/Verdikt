@@ -8,6 +8,7 @@ import { createServer as createViteServer } from 'vite';
 import type {
   AdapterStatus,
   BlueprintFileEntry,
+  CompareResponse,
   GroundedSource,
   MarketplaceId,
   RawMarketplaceOffer,
@@ -16,29 +17,48 @@ import type {
 } from './shared/types';
 import { findRegionByDest } from './shared/regions';
 import {
+  checkpointDatabase,
+  clearSearchCache,
   createCategory,
+  createScheduledTask,
   createSource,
   deleteCategory,
+  deleteScheduledTask,
   deleteSource,
+  getCachedSearch,
+  getDatabaseStats,
   getDbPath,
+  getLatestAuditLogs,
   getRecentRuns,
   getRunDetails,
-  getSkuHistory,
   getSearchSettings,
-  saveSearchSettings,
+  getSkuHistory,
   listCategories,
+  listScheduledTasks,
   listSources,
   purgeLegacyMockData,
   rescoreRun,
   saveSearchRun,
+  saveSearchSettings,
   seedDefaultRegistryIfEmpty,
-  updateSource,
+  setCachedSearch,
   updateCategoryVisibility,
+  updateScheduledTask,
+  updateSource,
 } from './server/db';
 import { scoreOffers } from './server/matcher';
 import { extractWbSkus, WildberriesAdapter } from './server/adapters/wildberries';
+import { YandexMarketAdapter } from './server/adapters/yandexMarket';
+import { searchOtzovikReviews } from './server/adapters/otzovik';
 import { isAllowedImageUrl } from './server/adapters/base';
-import { analyzeReviewText, runGroundedMetaSearch } from './server/searchEngine';
+import {
+  analyzeReviewText,
+  buildDeterministicVerdict,
+  getGeminiCooldownSecondsLeft,
+  runGroundedMetaSearch,
+} from './server/searchEngine';
+import { runLiveStoreAudit } from './server/audit';
+import { executeScheduledTaskById, startCategoryScheduler } from './server/scheduler';
 
 const app = express();
 const PORT = Number(process.env.PORT ?? 3000);
@@ -159,9 +179,118 @@ app.put('/api/admin/settings', (req, res) => {
   res.json({ settings });
 });
 
+// --- Admin Live Store Audit, DB Deployment Stats & Periodic Parsing Scheduler ---
+const scheduleCreateSchema = z.object({
+  category_id: z.string().trim().min(1).max(40),
+  query: z.string().trim().min(2).max(200),
+  interval_minutes: z.number().int().min(15).max(10080).default(360),
+  enabled: z.boolean().optional().default(true),
+});
 
+const scheduleUpdateSchema = z.object({
+  category_id: z.string().trim().min(1).max(40).optional(),
+  query: z.string().trim().min(2).max(200).optional(),
+  interval_minutes: z.number().int().min(15).max(10080).optional(),
+  enabled: z.boolean().optional(),
+});
+
+app.get('/api/admin/audit', (_req, res) => {
+  res.json({
+    results: getLatestAuditLogs(),
+    gemini_cooldown_sec: getGeminiCooldownSecondsLeft(),
+    db: getDatabaseStats(),
+  });
+});
+
+app.post('/api/admin/audit/run', async (_req, res) => {
+  try {
+    const results = await runLiveStoreAudit();
+    res.json({
+      results,
+      gemini_cooldown_sec: getGeminiCooldownSecondsLeft(),
+      db: getDatabaseStats(),
+    });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Ошибка аудита площадок' });
+  }
+});
+
+app.get('/api/admin/db-stats', (_req, res) => {
+  res.json({ db: getDatabaseStats(), gemini_cooldown_sec: getGeminiCooldownSecondsLeft() });
+});
+
+app.post('/api/admin/db-checkpoint', (_req, res) => {
+  res.json({ db: checkpointDatabase() });
+});
+
+app.post('/api/admin/cache/clear', (_req, res) => {
+  const cleared = clearSearchCache();
+  res.json({ cleared, db: getDatabaseStats() });
+});
+
+app.get('/api/admin/schedules', (_req, res) => {
+  res.json({ tasks: listScheduledTasks() });
+});
+
+app.post('/api/admin/schedules', (req, res) => {
+  const parsed = scheduleCreateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Проверьте параметры задачи', details: parsed.error.flatten() });
+    return;
+  }
+  try {
+    const task = createScheduledTask(parsed.data);
+    res.status(201).json({ task });
+  } catch {
+    res.status(400).json({ error: 'Не удалось создать задачу (проверьте выбранную категорию)' });
+  }
+});
+
+app.patch('/api/admin/schedules/:id', (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: 'Некорректный ID задачи' });
+    return;
+  }
+  const parsed = scheduleUpdateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Некорректные поля задачи' });
+    return;
+  }
+  const task = updateScheduledTask(id, parsed.data);
+  if (!task) {
+    res.status(404).json({ error: 'Задача не найдена' });
+    return;
+  }
+  res.json({ task });
+});
+
+app.delete('/api/admin/schedules/:id', (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: 'Некорректный ID задачи' });
+    return;
+  }
+  const ok = deleteScheduledTask(id);
+  if (!ok) {
+    res.status(404).json({ error: 'Задача не найдена' });
+    return;
+  }
+  res.json({ deleted: true });
+});
+
+app.post('/api/admin/schedules/:id/run', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: 'Некорректный ID задачи' });
+    return;
+  }
+  const outcome = await executeScheduledTaskById(id);
+  res.json({ outcome, tasks: listScheduledTasks(), db: getDatabaseStats() });
+});
 
 const wbAdapter = new WildberriesAdapter();
+const ymAdapter = new YandexMarketAdapter();
 
 const compareSchema = z.object({
   query: z.string().trim().min(2, 'Введите минимум 2 символа, название товара или артикул WB').max(600),
@@ -507,6 +636,9 @@ app.post('/api/compare', async (req, res) => {
   let reviewInsights: ReviewInsight[] = [];
   let groundedSources: GroundedSource[] = [];
 
+  let cacheTtl = 0;
+  const cacheKey = `${category.id}::${input.query.trim().toLowerCase()}`;
+
   if (directWbSkus.length > 0) {
     // Direct WB SKU / URL mode (100% live from wbbasket.ru CDN with real photos & price-history.json)
     const wbResult = await wbAdapter.search({
@@ -540,46 +672,150 @@ app.post('/api/compare', async (req, res) => {
       };
     }
   } else {
-    // Full multi-platform live meta-search (Gemini + Google Search Grounding)
-    try {
-      const webResult = await runGroundedMetaSearch({
-        query: input.query,
-        category,
-        city: cityLabel,
-        sources: enabledSources,
-        limit: input.limit,
+    // 1. Check 6-hour SQLite cache first (prevents burning Gemini 429 quota on repeated queries)
+    const cached = getCachedSearch(cacheKey);
+    if (cached) {
+      res.json({
+        ...cached,
+        adapter_statuses: cached.adapter_statuses.map((s) => ({
+          ...s,
+          message: `[Из кэша SQLite] ${s.message}`,
+        })),
       });
-      allOffers.push(...webResult.offers);
-      verdict = webResult.verdict;
-      reviewInsights = webResult.reviewInsights;
-      groundedSources = webResult.groundedSources;
-      adapterStatuses.push(webResult.status);
-    } catch (err) {
-      const rawMsg = err instanceof Error ? err.message : 'Ошибка живого метапоиска';
-      const isQuota = rawMsg.includes('429') || rawMsg.toLowerCase().includes('quota') || rawMsg.toLowerCase().includes('rate limit');
-      const statusCode = isQuota ? 429 : 502;
-      const msg = isQuota
-        ? 'Превышен временный лимит запросов к поиску (429). Подождите 30–60 секунд и повторите попытку либо вставьте прямой артикул/ссылку Wildberries.'
-        : rawMsg;
+      return;
+    }
+
+    // 2. Run zero-quota direct live adapters in parallel (Otzovik + Yandex Market SSR when applicable)
+    const directTasks: Array<Promise<void>> = [
+      (async () => {
+        const otz = await searchOtzovikReviews(input.query, 5, 5500);
+        reviewInsights.push(...otz.insights);
+        groundedSources.push(...otz.insights.map((r) => ({ url: r.url, title: r.source_name })));
+        adapterStatuses.push(otz.status);
+      })(),
+    ];
+
+    if (category.id === 'products' || category.id === 'furniture') {
+      directTasks.push(
+        (async () => {
+          const ymRes = await ymAdapter.search({
+            query: input.query,
+            limit: Math.min(8, input.limit),
+            dest: input.dest,
+            timeoutMs: 6500,
+          });
+          allOffers.push(...ymRes.offers);
+          adapterStatuses.push(ymRes.status);
+        })(),
+      );
+    }
+
+    await Promise.all(directTasks);
+
+    // 3. Enrich with Gemini Google Search Grounding (if not in 429 cooldown)
+    let geminiErrorMsg: string | null = null;
+    let geminiStatusCode = 502;
+    let geminiSucceededWithData = false;
+    const cooldownLeft = getGeminiCooldownSecondsLeft();
+
+    if (cooldownLeft > 0) {
+      geminiStatusCode = 429;
+      geminiErrorMsg = `Лимит Gemini Search на паузе (${cooldownLeft} сек). Показаны реальные данные прямых парсеров без квоты.`;
       adapterStatuses.push({
         marketplace: 'gemini_search',
         label: 'Живой метапоиск Verdikt',
-        state: 'error',
+        state: 'antibot_blocked',
         offers_count: 0,
         live_offers_count: 0,
         latency_ms: 0,
-        http_status: statusCode,
-        message: msg,
+        http_status: 429,
+        message: geminiErrorMsg,
         checked_at: new Date().toISOString(),
-        endpoint_hint: 'Google Search Grounding',
+        endpoint_hint: 'Google Search Grounding (cooldown)',
         proxy_used: false,
       });
-      res.status(statusCode).json({
-        error: msg,
+    } else {
+      try {
+        const webResult = await runGroundedMetaSearch({
+          query: input.query,
+          category,
+          city: cityLabel,
+          sources: enabledSources,
+          limit: input.limit,
+        });
+        // Merge offers deduplicated by URL
+        const seenOfferUrls = new Set(allOffers.map((o) => o.url));
+        for (const o of webResult.offers) {
+          if (!seenOfferUrls.has(o.url)) {
+            seenOfferUrls.add(o.url);
+            allOffers.push(o);
+          }
+        }
+        // Merge review insights deduplicated by URL
+        const seenRevUrls = new Set(reviewInsights.map((r) => r.url));
+        for (const r of webResult.reviewInsights) {
+          if (!seenRevUrls.has(r.url)) {
+            seenRevUrls.add(r.url);
+            reviewInsights.push(r);
+          }
+        }
+        // Merge grounded sources deduplicated by URL
+        const seenSrcUrls = new Set(groundedSources.map((g) => g.url));
+        for (const g of webResult.groundedSources) {
+          if (!seenSrcUrls.has(g.url)) {
+            seenSrcUrls.add(g.url);
+            groundedSources.push(g);
+          }
+        }
+        if (webResult.verdict) verdict = webResult.verdict;
+        adapterStatuses.push(webResult.status);
+        geminiSucceededWithData = webResult.offers.length > 0 || webResult.reviewInsights.length > 0;
+      } catch (err) {
+        const rawMsg = err instanceof Error ? err.message : 'Ошибка живого метапоиска';
+        const isQuota =
+          rawMsg.includes('429') ||
+          rawMsg.toLowerCase().includes('quota') ||
+          rawMsg.toLowerCase().includes('rate limit');
+        geminiStatusCode = isQuota ? 429 : 502;
+        geminiErrorMsg = isQuota
+          ? 'Превышен временный лимит запросов к Gemini Search (429). Прямые парсеры (Яндекс Маркет, Отзовик, WB CDN) работают без лимитов ИИ.'
+          : rawMsg;
+        adapterStatuses.push({
+          marketplace: 'gemini_search',
+          label: 'Живой метапоиск Verdikt',
+          state: isQuota ? 'antibot_blocked' : 'error',
+          offers_count: 0,
+          live_offers_count: 0,
+          latency_ms: 0,
+          http_status: geminiStatusCode,
+          message: geminiErrorMsg,
+          checked_at: new Date().toISOString(),
+          endpoint_hint: 'Google Search Grounding',
+          proxy_used: false,
+        });
+      }
+    }
+
+    // If neither direct parsers nor Gemini returned any real data, return the honest upstream error
+    if (allOffers.length === 0 && reviewInsights.length === 0 && geminiErrorMsg) {
+      res.status(geminiStatusCode).json({
+        error: `${geminiErrorMsg} Подождите 30–60 секунд или вставьте прямой артикул/ссылку Wildberries (например: 211695539).`,
         adapter_statuses: adapterStatuses,
       });
       return;
     }
+
+    if (!verdict) {
+      verdict = buildDeterministicVerdict({
+        query: input.query,
+        offers: allOffers,
+        reviewInsights,
+        note: geminiErrorMsg ? 'прямые парсеры (квота ИИ 429)' : undefined,
+      });
+    }
+
+    // Cache full grounded results for 6 hours, or partial direct results for 30 minutes
+    cacheTtl = geminiSucceededWithData ? 360 : allOffers.length > 0 ? 30 : 0;
   }
 
   const capturedAt = new Date().toISOString();
@@ -626,7 +862,7 @@ app.post('/api/compare', async (req, res) => {
     createdAt = saved.createdAt;
   }
 
-  res.json({
+  const responsePayload: CompareResponse = {
     run_id: runId,
     query: input.query,
     category_id: category.id,
@@ -641,7 +877,13 @@ app.post('/api/compare', async (req, res) => {
     review_insights: reviewInsights,
     grounded_sources: groundedSources,
     created_at: createdAt,
-  });
+  };
+
+  if (directWbSkus.length === 0 && cacheTtl > 0 && (scored.length > 0 || reviewInsights.length > 0)) {
+    setCachedSearch(cacheKey, category.id, input.query.trim(), responsePayload, cacheTtl);
+  }
+
+  res.json(responsePayload);
 });
 
 app.get('/api/history/:marketplace/:sku', (req, res) => {
@@ -760,6 +1002,7 @@ async function startServer() {
   if (purged > 0) {
     console.log(`Purged ${purged} legacy mock offers.`);
   }
+  startCategoryScheduler();
 
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
