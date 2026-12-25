@@ -120,6 +120,14 @@ export default function App() {
     }
   }, [darkMode]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem('verdikt_last_adapter_statuses', JSON.stringify(adapterStatuses));
+    } catch {
+      // Diagnostics are best-effort and must never interrupt search.
+    }
+  }, [adapterStatuses]);
+
   const refreshRegistry = useCallback(async () => {
     try {
       const [cRes, sRes] = await Promise.all([fetch('/api/categories'), fetch('/api/sources')]);
