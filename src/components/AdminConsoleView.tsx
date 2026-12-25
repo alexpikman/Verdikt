@@ -18,8 +18,6 @@ interface AdminConsoleViewProps {
   onRefreshRegistry: () => Promise<void>;
   dest: number;
   onDestChange: (value: number) => void;
-  proxyUrl: string;
-  onProxyUrlChange: (value: string) => void;
   minSimilarity: number;
   onMinSimilarityChange: (value: number) => void;
   limit: number;
@@ -55,8 +53,6 @@ export function AdminConsoleView({
   onRefreshRegistry,
   dest,
   onDestChange,
-  proxyUrl,
-  onProxyUrlChange,
   minSimilarity,
   onMinSimilarityChange,
   limit,
@@ -533,18 +529,9 @@ export function AdminConsoleView({
                 ))}
               </select>
             </div>
-            <div>
-              <label htmlFor="admin-proxy" className="block text-xs font-medium text-[#374151] dark:text-[#CBD5E1] mb-1">
-                Прокси для локального Playwright Ozon
-              </label>
-              <input
-                id="admin-proxy"
-                type="url"
-                value={proxyUrl}
-                onChange={(e) => onProxyUrlChange(e.target.value)}
-                placeholder="http://user:pass@proxy-host:8080"
-                className="w-full h-9 px-3 text-xs font-mono-num bg-[#F8FAFC] dark:bg-[#0E141C] border border-[#D5DCE6] dark:border-[#2B3748] rounded-lg text-[#111827] dark:text-[#E8EDF3]"
-              />
+            <div className="rounded-lg border border-[#CBD5E1] dark:border-[#334155] bg-[#F8FAFC] dark:bg-[#0E141C] p-3 text-[11px] leading-relaxed text-[#64748B] dark:text-[#94A3B8]">
+              Прокси подключается на сервере через переменную окружения <code>SCRAPER_PROXY_URL</code>. Учётные данные прокси не сохраняются в браузере.
+            </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
