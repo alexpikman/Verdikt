@@ -112,6 +112,7 @@ bun run dev
 
 ```powershell
 bun run build
+$env:NODE_ENV = "production"
 bun run start
 ```
 
