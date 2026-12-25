@@ -68,7 +68,6 @@ export default function App() {
   // Search & scoring state
   const [query, setQuery] = useState<string>('');
   const [dest] = useState<number>(() => readSearchSettings().dest);
-  const [proxyUrl] = useState<string>(() => readSearchSettings().proxyUrl);
   const [minSimilarity] = useState<number>(() => readSearchSettings().minSimilarity);
   const [limit] = useState<number>(() => readSearchSettings().limit);
   const [weights] = useState<ScoringWeights>(() => readSearchSettings().weights);
@@ -235,7 +234,6 @@ export default function App() {
             category_id: targetCat,
             limit,
             dest,
-            proxy_url: proxyUrl.trim() || undefined,
             weights,
             min_similarity: minSimilarity,
           }),
