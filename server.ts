@@ -150,7 +150,6 @@ const compareSchema = z.object({
   limit: z.number().int().min(1).max(20).optional().default(10),
   marketplaces: z.array(z.string().min(1).max(60)).optional(),
   dest: z.number().int().min(-99999999).max(99999999).optional().default(-1257786),
-  proxy_url: z.string().max(300).optional(),
   weights: z
     .object({
       price: z.number().min(0).max(100),
@@ -464,7 +463,7 @@ app.post('/api/compare', async (req, res) => {
       query: input.query,
       limit: input.limit,
       dest: input.dest,
-      proxyUrl: input.proxy_url,
+      proxyUrl: process.env.SCRAPER_PROXY_URL,
       timeoutMs: 6500,
     });
     allOffers.push(...wbResult.offers);
