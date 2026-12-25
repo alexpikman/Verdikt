@@ -163,7 +163,7 @@ export default function AdminApp() {
         </nav>
         {loginError && <p role="alert" className="text-xs text-red-600">{loginError}</p>}
         {section === 'settings' ? (
-          <AdminConsoleView categories={categories} sources={sources} onRefreshRegistry={refreshRegistry} dest={settings.dest} onDestChange={(value) => updateSettings({ dest: value })} proxyUrl={settings.proxyUrl} onProxyUrlChange={(value) => updateSettings({ proxyUrl: value })} minSimilarity={settings.minSimilarity} onMinSimilarityChange={(value) => updateSettings({ minSimilarity: value })} limit={settings.limit} onLimitChange={(value) => updateSettings({ limit: value })} adapterStatuses={adapterStatuses} weights={settings.weights} onWeightsChange={(value) => updateSettings({ weights: value })} />
+          <AdminConsoleView categories={categories} sources={sources} onRefreshRegistry={refreshRegistry} dest={settings.dest} onDestChange={(value) => updateSettings({ dest: value })} minSimilarity={settings.minSimilarity} onMinSimilarityChange={(value) => updateSettings({ minSimilarity: value })} limit={settings.limit} onLimitChange={(value) => updateSettings({ limit: value })} adapterStatuses={adapterStatuses} weights={settings.weights} onWeightsChange={(value) => updateSettings({ weights: value })} />
         ) : <PythonBlueprintView />}
       </main>
     </div>
