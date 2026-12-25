@@ -237,7 +237,11 @@ export function seedDefaultRegistryIfEmpty() {
     ];
     const tx = db.transaction(() => {
       for (const c of defaultCategories) {
-        insCat.run({ ...c, is_default: c.is_default ? 1 : 0 });
+        insCat.run({
+          ...c,
+          is_default: c.is_default ? 1 : 0,
+          enabled: c.enabled ? 1 : 0,
+        });
       }
     });
     tx();
