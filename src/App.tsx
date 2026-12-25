@@ -206,7 +206,7 @@ export default function App() {
         setLoadingCompare(false);
       }
     },
-    [],
+    [categories],
   );
 
   const runSearch = useCallback(
