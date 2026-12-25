@@ -54,10 +54,9 @@ jobs:
               sys.exit(1)
 
           def try_b64_decode(value: str):
-              compact = re.sub(r"\s+", "", value)
+              compact = re.sub(r"\\s+", "", value)
               if len(compact) < 32:
                   return None
-              # Support standard and URL-safe base64, restoring missing '=' padding
               padded = compact + ("=" * ((4 - len(compact) % 4) % 4))
               for fn in (base64.b64decode, base64.urlsafe_b64decode):
                   try:
@@ -68,23 +67,20 @@ jobs:
               return None
 
           def normalize_unicode(text: str) -> str:
-              text = text.lstrip("\ufeff")
-              # Replace typographic dashes/hyphens that editors/chats sometimes substitute
-              text = re.sub(r"[\u2010\u2011\u2012\u2013\u2014\u2015\u2212]", "-", text)
-              # Replace non-breaking spaces and remove zero-width characters
-              text = text.replace("\u00a0", " ")
-              text = re.sub(r"[\u200b\u200c\u200d\u2060]", "", text)
-              return text.replace("\r\n", "\n").replace("\r", "\n")
+              text = text.lstrip("\\ufeff")
+              text = re.sub(r"[\\u2010\\u2011\\u2012\\u2013\\u2014\\u2015\\u2212]", "-", text)
+              text = text.replace("\\u00a0", " ")
+              text = re.sub(r"[\\u200b\\u200c\\u200d\\u2060]", "", text)
+              return text.replace("\\r\\n", "\\n").replace("\\r", "\\n")
 
-          has_nul = "\x00" in raw
-          has_bom = raw.startswith("\ufeff")
-          has_cr = "\r" in raw
-          has_escaped_nl = ("\\n" in raw) or ("\\r" in raw)
+          has_nul = "\\x00" in raw
+          has_bom = raw.startswith("\\ufeff")
+          has_cr = "\\r" in raw
+          has_escaped_nl = ("\\\\n" in raw) or ("\\\\r" in raw)
           has_url_enc = bool(re.search(r"%(?:2[dD]|0[aA]|20)", raw))
 
           data = raw
 
-          # Handle UTF-16LE / UTF-16BE clipboard/PowerShell export containing NUL bytes
           if has_nul:
               raw_bytes = raw.encode("latin-1", errors="ignore")
               for enc in ("utf-16", "utf-16-le", "utf-16-be"):
@@ -97,58 +93,51 @@ jobs:
                   except Exception:
                       continue
               else:
-                  data = raw.replace("\x00", "")
+                  data = raw.replace("\\x00", "")
                   print("Stripped unexpected NUL bytes from input.")
 
           data = normalize_unicode(data).strip()
 
-          # Strip accidental surrounding matching quotes or backticks
           while len(data) >= 2 and data[0] == data[-1] and data[0] in ("'", '"', "`"):
               data = data[1:-1].strip()
 
-          # Flexible marker matcher (accepts 3-7 dashes and optional spaces, case-insensitive)
-          BEGIN_RE = re.compile(r"-{3,7}\s*BEGIN\s+([A-Z0-9 ]+?)\s*-{3,7}", re.IGNORECASE)
-          END_RE = re.compile(r"-{3,7}\s*END\s+([A-Z0-9 ]+?)\s*-{3,7}", re.IGNORECASE)
+          BEGIN_RE = re.compile(r"-{3,7}\\s*BEGIN\\s+([A-Z0-9 ]+?)\\s*-{3,7}", re.IGNORECASE)
+          END_RE = re.compile(r"-{3,7}\\s*END\\s+([A-Z0-9 ]+?)\\s*-{3,7}", re.IGNORECASE)
 
-          # Handle URL-encoded secret values whenever valid BEGIN/END markers are not yet visible
           if not (BEGIN_RE.search(data) and END_RE.search(data)) and has_url_enc:
               unquoted = normalize_unicode(urllib.parse.unquote(data)).strip()
               if BEGIN_RE.search(unquoted) and END_RE.search(unquoted):
                   data = unquoted
                   print("Normalized URL-encoded private key input.")
 
-          # Expand literal escaped newlines (\r\n, \n, \r) even if a stray real trailing newline exists
-          real_non_empty_lines = [ln for ln in data.split("\n") if ln.strip()]
-          if ("\\n" in data or "\\r" in data) and len(real_non_empty_lines) <= 2:
-              data = data.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\r", "\n").strip()
+          real_non_empty_lines = [ln for ln in data.split("\\n") if ln.strip()]
+          if ("\\\\n" in data or "\\\\r" in data) and len(real_non_empty_lines) <= 2:
+              data = data.replace("\\\\r\\\\n", "\\n").replace("\\\\n", "\\n").replace("\\\\r", "\\n").strip()
               print("Expanded literal escaped newline sequences in private key input.")
-          elif re.search(r"-----\s*\\n|\\n\s*-----", data):
-              data = data.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\r", "\n").strip()
+          elif re.search(r"-----\\s*\\\\n|\\\\n\\s*-----", data):
+              data = data.replace("\\\\r\\\\n", "\\n").replace("\\\\n", "\\n").replace("\\\\r", "\\n").strip()
               print("Expanded literal escaped newlines adjacent to key markers.")
 
-          # Try base64 decoding (up to 2 passes for accidental double encoding) if no BEGIN/END found
           if not (BEGIN_RE.search(data) and END_RE.search(data)):
               probe = data
               for attempt in range(1, 3):
                   decoded_bytes = try_b64_decode(probe)
                   if not decoded_bytes:
                       break
-                  # Case A: base64-encoded PEM/OpenSSH text file
                   decoded_text = normalize_unicode(decoded_bytes.decode("utf-8", errors="ignore")).strip()
                   if BEGIN_RE.search(decoded_text) and END_RE.search(decoded_text):
                       data = decoded_text
                       print(f"Normalized base64-encoded private key (pass {attempt}).")
                       break
-                  # Case B: bare OpenSSH key body missing header/footer (magic prefix is public & constant)
-                  if decoded_bytes.startswith(b"openssh-key-v1\x00"):
-                      b64_body = re.sub(r"\s+", "", probe)
-                      wrapped = "\n".join(b64_body[i : i + 70] for i in range(0, len(b64_body), 70))
-                      data = f"-----BEGIN OPENSSH PRIVATE KEY-----\n{wrapped}\n-----END OPENSSH PRIVATE KEY-----\n"
+                  if decoded_bytes.startswith(b"openssh-key-v1\\x00"):
+                      b64_body = re.sub(r"\\s+", "", probe)
+                      wrapped = "\\n".join(b64_body[i : i + 70] for i in range(0, len(b64_body), 70))
+                      data = f"-----BEGIN OPENSSH PRIVATE KEY-----\\n{wrapped}\\n-----END OPENSSH PRIVATE KEY-----\\n"
                       print("Detected bare OpenSSH key body (openssh-key-v1 magic); restored canonical headers.")
                       break
                   probe = decoded_text
 
-          non_empty_lines = [line.strip() for line in data.split("\n") if line.strip() != ""]
+          non_empty_lines = [line.strip() for line in data.split("\\n") if line.strip() != ""]
           if not non_empty_lines:
               print("ERROR: VPS_SSH_KEY is empty after whitespace normalization.", file=sys.stderr)
               sys.exit(1)
@@ -157,13 +146,12 @@ jobs:
           m_end = END_RE.search(data)
           first_line = non_empty_lines[0]
           is_public_key = first_line.startswith(("ssh-ed25519 ", "ssh-rsa ", "ecdsa-sha2-", "sk-ssh-", "ssh-dss "))
-          is_putty_ppk = bool(re.match(r"PuTTY-User-Key-File-\d+:", first_line, re.IGNORECASE))
+          is_putty_ppk = bool(re.match(r"PuTTY-User-Key-File-\\d+:", first_line, re.IGNORECASE))
           has_openssh_magic = False
           _raw_magic_check = try_b64_decode(re.sub(r"-{3,7}[^-]+-{3,7}", "", data))
-          if _raw_magic_check and _raw_magic_check.startswith(b"openssh-key-v1\x00"):
+          if _raw_magic_check and _raw_magic_check.startswith(b"openssh-key-v1\\x00"):
               has_openssh_magic = True
 
-          # Emit SAFE structural diagnostics only (never print key body, characters, or fingerprint)
           print(
               "Key metadata: "
               f"raw_len={len(raw)}, lines={len(non_empty_lines)}, "
@@ -177,45 +165,26 @@ jobs:
           )
 
           if is_public_key:
-              print(
-                  "ERROR: VPS_SSH_KEY contains a PUBLIC key (ssh-ed25519/ssh-rsa/ecdsa), not a PRIVATE key.",
-                  file=sys.stderr,
-              )
+              print("ERROR: VPS_SSH_KEY contains a PUBLIC key, not a PRIVATE key.", file=sys.stderr)
               sys.exit(1)
-
           if is_putty_ppk:
-              print(
-                  "ERROR: VPS_SSH_KEY is in PuTTY (.ppk) format. OpenSSH format (BEGIN OPENSSH PRIVATE KEY) is required.",
-                  file=sys.stderr,
-              )
+              print("ERROR: VPS_SSH_KEY is in PuTTY (.ppk) format. OpenSSH format is required.", file=sys.stderr)
               sys.exit(1)
-
           if not m_begin or not m_end:
-              print(
-                  "ERROR: VPS_SSH_KEY does not contain valid BEGIN/END private key markers after normalization.",
-                  file=sys.stderr,
-              )
+              print("ERROR: VPS_SSH_KEY does not contain valid BEGIN/END private key markers after normalization.", file=sys.stderr)
               sys.exit(1)
 
-          header_type = re.sub(r"\s+", " ", m_begin.group(1).strip().upper())
-          footer_type = re.sub(r"\s+", " ", m_end.group(1).strip().upper())
+          header_type = re.sub(r"\\s+", " ", m_begin.group(1).strip().upper())
+          footer_type = re.sub(r"\\s+", " ", m_end.group(1).strip().upper())
           print(f"Detected key header type: {header_type}")
 
           if header_type != footer_type:
-              print(
-                  f"ERROR: Mismatched key header ({header_type}) and footer ({footer_type}).",
-                  file=sys.stderr,
-              )
+              print(f"ERROR: Mismatched key header ({header_type}) and footer ({footer_type}).", file=sys.stderr)
               sys.exit(1)
-
           if "PRIVATE KEY" not in header_type:
-              print(
-                  f"ERROR: Expected a PRIVATE KEY block, got '{header_type}'.",
-                  file=sys.stderr,
-              )
+              print(f"ERROR: Expected a PRIVATE KEY block, got '{header_type}'.", file=sys.stderr)
               sys.exit(1)
 
-          # Slice body strictly between matched BEGIN and END markers
           inner = data[m_begin.end() : m_end.start()]
           if not inner.strip():
               print("ERROR: Private key body between BEGIN and END markers is empty.", file=sys.stderr)
@@ -223,33 +192,29 @@ jobs:
 
           begin_marker = f"-----BEGIN {header_type}-----"
           end_marker = f"-----END {header_type}-----"
-
-          # Preserve multi-line PEM structure (including legacy Proc-Type/DEK-Info headers if present).
-          # Only re-wrap when newlines were collapsed into a single line.
-          stripped_inner_lines = [ln.strip() for ln in inner.split("\n") if ln.strip() != ""]
+          stripped_inner_lines = [ln.strip() for ln in inner.split("\\n") if ln.strip() != ""]
           has_pem_headers = any(ln.startswith(("Proc-Type:", "DEK-Info:")) for ln in stripped_inner_lines)
 
           if len(stripped_inner_lines) <= 1 and not has_pem_headers:
-              inner_clean = re.sub(r"\s+", "", inner)
+              inner_clean = re.sub(r"\\s+", "", inner)
               wrapped = [inner_clean[i : i + 70] for i in range(0, len(inner_clean), 70)]
-              key_text = begin_marker + "\n" + "\n".join(wrapped) + "\n" + end_marker + "\n"
+              key_text = begin_marker + "\\n" + "\\n".join(wrapped) + "\\n" + end_marker + "\\n"
               print("Re-wrapped single-line private key body into standard 70-char OpenSSH lines.")
           elif has_pem_headers:
               hdrs = [ln for ln in stripped_inner_lines if ln.startswith(("Proc-Type:", "DEK-Info:"))]
               body = [ln for ln in stripped_inner_lines if not ln.startswith(("Proc-Type:", "DEK-Info:"))]
-              key_text = begin_marker + "\n" + "\n".join(hdrs) + "\n\n" + "\n".join(body) + "\n" + end_marker + "\n"
+              key_text = begin_marker + "\\n" + "\\n".join(hdrs) + "\\n\\n" + "\\n".join(body) + "\\n" + end_marker + "\\n"
           else:
-              key_text = begin_marker + "\n" + "\n".join(stripped_inner_lines) + "\n" + end_marker + "\n"
+              key_text = begin_marker + "\\n" + "\\n".join(stripped_inner_lines) + "\\n" + end_marker + "\\n"
 
           out_path = os.environ["KEY_PATH"]
           fd = os.open(out_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-          with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+          with os.fdopen(fd, "w", encoding="utf-8", newline="\\n") as f:
               f.write(key_text)
           os.chmod(out_path, 0o600)
           print("Normalized private key written securely with mode 0600.")
           PYEOF
 
-          # Strict OpenSSH key validation (stdout discarded so neither private nor public key is printed)
           if ! ssh-keygen -y -P "" -f "$KEY_PATH" >/dev/null 2>"$RUNNER_TEMP/keygen.err"; then
             echo "ERROR: OpenSSH failed to parse VPS_SSH_KEY:" >&2
             cat "$RUNNER_TEMP/keygen.err" >&2 || true
@@ -286,6 +251,10 @@ jobs:
           cd /srv/verdikt
 
           export PATH="/root/.bun/bin:/usr/local/bin:/usr/bin:$PATH"
+
+          echo "Marking the deployment checkout as a trusted Git directory..."
+          git config --global --get-all safe.directory | grep -Fxq /srv/verdikt \
+            || git config --global --add safe.directory /srv/verdikt
 
           echo "Fetching latest main..."
           git fetch origin main
