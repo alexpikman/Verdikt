@@ -481,6 +481,10 @@ app.post('/api/compare', async (req, res) => {
     weights: savedSettings.weights,
   };
   const categories = listCategories();
+  if (!categories.some((category) => category.id === input.category_id)) {
+    res.status(400).json({ error: 'Эта категория сейчас скрыта или недоступна для поиска' });
+    return;
+  }
   const category =
     categories.find((c) => c.id === input.category_id) ??
     categories[0] ?? {
@@ -490,6 +494,7 @@ app.post('/api/compare', async (req, res) => {
       accent_color: '#005BFF',
       sort_order: 1,
       is_default: true,
+      enabled: true,
     };
 
   const enabledSources = listSources(category.id).filter((s) => s.enabled);
