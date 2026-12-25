@@ -2,7 +2,6 @@ import type { ScoringWeights } from '../../shared/types';
 
 export interface SearchSettings {
   dest: number;
-  proxyUrl: string;
   minSimilarity: number;
   limit: number;
   weights: ScoringWeights;
@@ -10,7 +9,6 @@ export interface SearchSettings {
 
 export const DEFAULT_SEARCH_SETTINGS: SearchSettings = {
   dest: -1257786,
-  proxyUrl: '',
   minSimilarity: 20,
   limit: 8,
   weights: { price: 50, rating: 30, delivery: 20 },
@@ -27,7 +25,6 @@ export function readSearchSettings(): SearchSettings {
     const weights = value.weights ?? DEFAULT_SEARCH_SETTINGS.weights;
     return {
       dest: Number.isInteger(value.dest) ? Number(value.dest) : DEFAULT_SEARCH_SETTINGS.dest,
-      proxyUrl: typeof value.proxyUrl === 'string' ? value.proxyUrl : DEFAULT_SEARCH_SETTINGS.proxyUrl,
       minSimilarity: typeof value.minSimilarity === 'number' ? Math.max(0, Math.min(90, value.minSimilarity)) : DEFAULT_SEARCH_SETTINGS.minSimilarity,
       limit: typeof value.limit === 'number' ? Math.max(4, Math.min(16, Math.round(value.limit))) : DEFAULT_SEARCH_SETTINGS.limit,
       weights: {
