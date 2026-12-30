@@ -5,6 +5,7 @@ import {
   type AdapterFetchContext,
   type AdapterResult,
 } from './base';
+import { fetchWithOptionalProxy } from '../network';
 import type { RawMarketplaceOffer } from '../../shared/types';
 
 interface ApiPatchWishlist {
@@ -54,20 +55,27 @@ export class YandexMarketAdapter extends BaseAdapter {
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let usedProxy = false;
 
     try {
-      const response = await fetch(searchUrl, {
-        method: 'GET',
-        signal: controller.signal,
-        redirect: 'follow',
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-          'Accept-Language': 'ru-RU,ru;q=0.9',
-          Referer: 'https://market.yandex.ru/',
+      const fetched = await fetchWithOptionalProxy(
+        searchUrl,
+        {
+          method: 'GET',
+          signal: controller.signal,
+          redirect: 'follow',
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Language': 'ru-RU,ru;q=0.9',
+            Referer: 'https://market.yandex.ru/',
+          },
         },
-      });
+        ctx.resolvedProxyUrl ?? null,
+      );
+      const response = fetched.response;
+      usedProxy = fetched.proxyUsed;
       clearTimeout(timer);
 
       const latencyMs = Date.now() - started;
@@ -92,7 +100,7 @@ export class YandexMarketAdapter extends BaseAdapter {
               'Яндекс Маркет показал SmartCaptcha («Вы не робот?») для облачного IP. Используется кэш / повторите позже или подключите YANDEX_MARKET_API_KEY / прокси.',
             checked_at: checkedAt,
             endpoint_hint: this.endpointHint,
-            proxy_used: false,
+            proxy_used: usedProxy,
             started: true,
             response_received: true,
             blocked_by_antibot: true,
@@ -117,7 +125,7 @@ export class YandexMarketAdapter extends BaseAdapter {
             message: `Яндекс Маркет вернул HTTP ${response.status}.`,
             checked_at: checkedAt,
             endpoint_hint: this.endpointHint,
-            proxy_used: false,
+            proxy_used: usedProxy,
             started: true,
             response_received: true,
             blocked_by_antibot: response.status === 403 || response.status === 429,
@@ -223,7 +231,7 @@ export class YandexMarketAdapter extends BaseAdapter {
               : 'Страница открылась, но структура выдачи изменилась — предложения не извлечены.',
           checked_at: checkedAt,
           endpoint_hint: this.endpointHint,
-          proxy_used: false,
+          proxy_used: usedProxy,
           started: true,
           response_received: true,
           blocked_by_antibot: false,
@@ -252,7 +260,7 @@ export class YandexMarketAdapter extends BaseAdapter {
           message: errMsg,
           checked_at: checkedAt,
           endpoint_hint: this.endpointHint,
-          proxy_used: false,
+          proxy_used: usedProxy,
           started: true,
           response_received: false,
           blocked_by_antibot: false,

@@ -6,6 +6,7 @@ import {
   type AdapterFetchContext,
   type AdapterResult,
 } from './base';
+import { fetchWithOptionalProxy } from '../network';
 import type { RawMarketplaceOffer } from '../../shared/types';
 
 interface RetailerConfig {
@@ -123,20 +124,27 @@ class GenericRetailerAdapter extends BaseAdapter {
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let usedProxy = false;
 
     try {
-      const res = await fetch(url, {
-        method: 'GET',
-        signal: controller.signal,
-        redirect: 'follow',
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-          'Accept-Language': 'ru-RU,ru;q=0.9',
-          Referer: `https://www.${this.cfg.domain}/`,
+      const fetched = await fetchWithOptionalProxy(
+        url,
+        {
+          method: 'GET',
+          signal: controller.signal,
+          redirect: 'follow',
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Language': 'ru-RU,ru;q=0.9',
+            Referer: `https://www.${this.cfg.domain}/`,
+          },
         },
-      });
+        ctx.resolvedProxyUrl ?? null,
+      );
+      const res = fetched.response;
+      usedProxy = fetched.proxyUsed;
       clearTimeout(timer);
       const latencyMs = Date.now() - started;
       const html = await res.text();
@@ -162,7 +170,7 @@ class GenericRetailerAdapter extends BaseAdapter {
             message: `${reason} Поиск дополняется через резервный метапоиск.`,
             checked_at: checkedAt,
             endpoint_hint: this.endpointHint,
-            proxy_used: false,
+            proxy_used: usedProxy,
             started: true,
             response_received: true,
             blocked_by_antibot: true,
@@ -188,7 +196,7 @@ class GenericRetailerAdapter extends BaseAdapter {
             message: reason,
             checked_at: checkedAt,
             endpoint_hint: this.endpointHint,
-            proxy_used: false,
+            proxy_used: usedProxy,
             started: true,
             response_received: true,
             blocked_by_antibot: false,
@@ -223,7 +231,7 @@ class GenericRetailerAdapter extends BaseAdapter {
                 : `Страница ${this.label} открылась (HTTP ${res.status}), но разметка JSON-LD не содержит товаров.`,
           checked_at: checkedAt,
           endpoint_hint: this.endpointHint,
-          proxy_used: false,
+          proxy_used: usedProxy,
           started: true,
           response_received: true,
           blocked_by_antibot: false,
@@ -257,7 +265,7 @@ class GenericRetailerAdapter extends BaseAdapter {
           message: errMsg,
           checked_at: checkedAt,
           endpoint_hint: this.endpointHint,
-          proxy_used: false,
+          proxy_used: usedProxy,
           started: true,
           response_received: false,
           blocked_by_antibot: false,

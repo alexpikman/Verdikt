@@ -11,6 +11,7 @@ import {
 } from './db';
 import { scoreOffers } from './matcher';
 import { buildDeterministicVerdict } from './searchEngine';
+import { resolveEffectiveProxy } from './network';
 import type { AdapterStatus, RawMarketplaceOffer, ReviewInsight } from '../shared/types';
 
 const wbAdapter = new WildberriesAdapter();
@@ -37,6 +38,7 @@ export async function executeScheduledTaskById(taskId: number): Promise<{
 
   markScheduledTaskRunning(task.id);
   const settings = getSearchSettings();
+  const route = resolveEffectiveProxy();
   const capturedAt = new Date().toISOString();
   const directWbSkus = extractWbSkus(task.query);
 
@@ -50,7 +52,8 @@ export async function executeScheduledTaskById(taskId: number): Promise<{
         query: task.query,
         limit: settings.limit,
         dest: settings.dest,
-        proxyUrl: process.env.SCRAPER_PROXY_URL,
+        resolvedProxyUrl: route.proxyUrl,
+        proxySource: route.source,
         timeoutMs: 7000,
       });
       allOffers.push(...wbRes.offers);
@@ -58,7 +61,7 @@ export async function executeScheduledTaskById(taskId: number): Promise<{
     } else {
       const tasks: Array<Promise<void>> = [
         (async () => {
-          const otz = await searchOtzovikReviews(task.query, 5, 6500);
+          const otz = await searchOtzovikReviews(task.query, 5, 6500, route.proxyUrl);
           reviewInsights = otz.insights;
           adapterStatuses.push(otz.status);
         })(),
@@ -71,6 +74,8 @@ export async function executeScheduledTaskById(taskId: number): Promise<{
               query: task.query,
               limit: Math.min(8, settings.limit),
               dest: settings.dest,
+              resolvedProxyUrl: route.proxyUrl,
+              proxySource: route.source,
               timeoutMs: 7000,
             });
             allOffers.push(...ymRes.offers);

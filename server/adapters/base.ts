@@ -10,6 +10,8 @@ export interface AdapterFetchContext {
   dest: number;
   proxyUrl?: string;
   internalProxyUrl?: string;
+  resolvedProxyUrl?: string | null;
+  proxySource?: 'xray' | 'env' | 'none';
   timeoutMs?: number;
 }
 

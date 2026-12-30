@@ -1,4 +1,5 @@
 import type { AdapterStatus, ReviewInsight } from '../../shared/types';
+import { fetchWithOptionalProxy } from '../network';
 
 function decodeEntities(raw: string): string {
   return raw
@@ -28,6 +29,7 @@ export async function searchOtzovikReviews(
   query: string,
   limit = 5,
   timeoutMs = 5500,
+  proxyUrl?: string | null,
 ): Promise<OtzovikSearchResult> {
   const started = Date.now();
   const checkedAt = new Date().toISOString();
@@ -36,19 +38,26 @@ export async function searchOtzovikReviews(
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let usedProxy = false;
 
   try {
-    const response = await fetch(searchUrl, {
-      method: 'GET',
-      signal: controller.signal,
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'ru-RU,ru;q=0.9',
-        Referer: 'https://otzovik.com/',
+    const fetched = await fetchWithOptionalProxy(
+      searchUrl,
+      {
+        method: 'GET',
+        signal: controller.signal,
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'ru-RU,ru;q=0.9',
+          Referer: 'https://otzovik.com/',
+        },
       },
-    });
+      proxyUrl ?? null,
+    );
+    const response = fetched.response;
+    usedProxy = fetched.proxyUsed;
     clearTimeout(timer);
 
     const latencyMs = Date.now() - started;
@@ -68,7 +77,7 @@ export async function searchOtzovikReviews(
           message: 'Отзовик временно запросил капчу. Повторите попытку позже.',
           checked_at: checkedAt,
           endpoint_hint: 'otzovik.com/?search_text=',
-          proxy_used: false,
+          proxy_used: usedProxy,
           started: true,
           response_received: true,
           blocked_by_antibot: true,
@@ -93,7 +102,7 @@ export async function searchOtzovikReviews(
           message: `Отзовик вернул HTTP ${response.status}.`,
           checked_at: checkedAt,
           endpoint_hint: 'otzovik.com/?search_text=',
-          proxy_used: false,
+          proxy_used: usedProxy,
           started: true,
           response_received: true,
           blocked_by_antibot: response.status === 403 || response.status === 429,
@@ -201,7 +210,7 @@ export async function searchOtzovikReviews(
             : 'Страница Отзовика открылась, но совпадений по запросу не найдено.',
         checked_at: checkedAt,
         endpoint_hint: 'otzovik.com/?search_text=',
-        proxy_used: false,
+        proxy_used: usedProxy,
         started: true,
         response_received: true,
         blocked_by_antibot: false,
@@ -230,7 +239,7 @@ export async function searchOtzovikReviews(
         message: errMsg,
         checked_at: checkedAt,
         endpoint_hint: 'otzovik.com/?search_text=',
-        proxy_used: false,
+        proxy_used: usedProxy,
         started: true,
         response_received: false,
         blocked_by_antibot: false,

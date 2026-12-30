@@ -352,4 +352,94 @@ export interface XrayTestResult {
   checked_at: string;
 }
 
+export type NetworkEgressMode = 'direct' | 'proxy';
 
+export interface NetworkSummary {
+  mode: NetworkEgressMode;
+  effective_route: 'direct' | 'xray' | 'env_proxy' | 'proxy_unavailable';
+  proxy_source: 'xray' | 'env' | 'none';
+  proxy_target_masked: string | null;
+  xray_state: XrayStatusState;
+  xray_running: boolean;
+  env_proxy_configured: boolean;
+  env_proxy_masked: string | null;
+  warning: string | null;
+  updated_at: string | null;
+}
+
+export type NetworkProbeId =
+  | 'egress_ip'
+  | 'wb_search'
+  | 'wb_sku'
+  | 'ozon_search'
+  | 'yandex_market'
+  | 'otzovik'
+  | 'dns'
+  | 'mvideo'
+  | 'citilink';
+
+export interface NetworkProbeSample {
+  title: string;
+  price_text: string;
+  url?: string;
+}
+
+export interface NetworkProbeResult {
+  id: NetworkProbeId;
+  label: string;
+  endpoint: string;
+  mode_requested: 'current' | NetworkEgressMode;
+  route_used: 'direct' | 'xray' | 'env_proxy';
+  proxy_used: boolean;
+  status: 'ok' | 'antibot_blocked' | 'http_error' | 'timeout' | 'runtime_unavailable' | 'proxy_unavailable' | 'error';
+  http_status: number | null;
+  latency_ms: number;
+  items_count: number;
+  blocked_by_antibot: boolean;
+  message: string;
+  error_reason?: string;
+  egress_info?: {
+    ip: string;
+    country?: string;
+    country_code?: string;
+    city?: string;
+    isp?: string;
+  };
+  samples: NetworkProbeSample[];
+  checked_at: string;
+}
+
+export interface VersionCommitSummary {
+  sha: string;
+  short_sha: string;
+  message: string;
+  author: string;
+  date: string;
+  url?: string;
+}
+
+export interface VersionSyncStatus {
+  status: 'up_to_date' | 'update_available' | 'diverged' | 'local_unknown' | 'error';
+  repo: string;
+  branch: string;
+  token_configured: boolean;
+  local: {
+    package_version: string;
+    commit_sha: string | null;
+    short_sha: string | null;
+    commit_date: string | null;
+    commit_source: 'env' | 'version_file' | 'git' | 'unknown';
+    runtime_mode: 'production' | 'development';
+    node_version: string;
+  };
+  remote: VersionCommitSummary | null;
+  comparison: {
+    ahead_by: number;
+    behind_by: number;
+    compare_url: string | null;
+    recent_commits: VersionCommitSummary[];
+  } | null;
+  message: string;
+  checked_at: string;
+  cached: boolean;
+}

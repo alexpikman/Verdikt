@@ -6,6 +6,7 @@ import {
   type AdapterFetchContext,
   type AdapterResult,
 } from './base';
+import { fetchWithOptionalProxy } from '../network';
 import type { RawMarketplaceOffer } from '../../shared/types';
 
 interface WbProduct {
@@ -138,23 +139,31 @@ export function extractWbSkus(query: string): string[] {
   return Array.from(skus).slice(0, 12);
 }
 
-async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 4500): Promise<T | null> {
+async function fetchJsonWithTimeout<T>(
+  url: string,
+  timeoutMs = 4500,
+  proxyUrl?: string | null,
+): Promise<{ data: T | null; proxyUsed: boolean }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: {
-        Accept: 'application/json',
-        'Accept-Language': 'ru-RU,ru;q=0.9',
-        'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    const { response: res, proxyUsed } = await fetchWithOptionalProxy(
+      url,
+      {
+        signal: controller.signal,
+        headers: {
+          Accept: 'application/json',
+          'Accept-Language': 'ru-RU,ru;q=0.9',
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        },
       },
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as T;
+      proxyUrl,
+    );
+    if (!res.ok) return { data: null, proxyUsed };
+    return { data: (await res.json()) as T, proxyUsed };
   } catch {
-    return null;
+    return { data: null, proxyUsed: Boolean(proxyUrl) };
   } finally {
     clearTimeout(timer);
   }
@@ -173,32 +182,42 @@ async function checkImageExists(rawUrl: string, timeoutMs = 3500): Promise<boole
   }
 }
 
-async function fetchSingleWbCard(sku: string, dest: number): Promise<RawMarketplaceOffer | null> {
+async function fetchSingleWbCard(
+  sku: string,
+  dest: number,
+  proxyUrl?: string | null,
+): Promise<{ offer: RawMarketplaceOffer | null; proxyUsed: boolean }> {
   const num = Number(sku);
-  if (!Number.isInteger(num) || num <= 0) return null;
+  if (!Number.isInteger(num) || num <= 0) return { offer: null, proxyUsed: false };
 
   const vol = Math.floor(num / 100000);
   const part = Math.floor(num / 1000);
   const primaryBasket = resolveWbBasket(vol);
   const baseUrl = `https://basket-${primaryBasket}.wbbasket.ru/vol${vol}/part${part}/${num}`;
 
-  const [cardJson, sellersJson, histJson, detailJson] = await Promise.all([
-    fetchJsonWithTimeout<WbCardJson>(`${baseUrl}/info/ru/card.json`, 4500),
-    fetchJsonWithTimeout<WbSellersJson>(`${baseUrl}/info/sellers.json`, 4000),
-    fetchJsonWithTimeout<WbPriceHistoryPoint[]>(`${baseUrl}/info/price-history.json`, 4000),
+  const [cardRes, sellersRes, histRes, detailRes] = await Promise.all([
+    fetchJsonWithTimeout<WbCardJson>(`${baseUrl}/info/ru/card.json`, 4500, proxyUrl),
+    fetchJsonWithTimeout<WbSellersJson>(`${baseUrl}/info/sellers.json`, 4000, proxyUrl),
+    fetchJsonWithTimeout<WbPriceHistoryPoint[]>(`${baseUrl}/info/price-history.json`, 4000, proxyUrl),
     fetchJsonWithTimeout<WbResponse>(
       `https://card.wb.ru/cards/v2/detail?appType=1&curr=rub&dest=${Math.trunc(dest)}&spp=30&nm=${num}`,
       3500,
+      proxyUrl,
     ),
   ]);
+  const cardJson = cardRes.data;
+  const sellersJson = sellersRes.data;
+  const histJson = histRes.data;
+  const detailJson = detailRes.data;
+  const anyProxyUsed = cardRes.proxyUsed || sellersRes.proxyUsed || histRes.proxyUsed || detailRes.proxyUsed;
 
   if (!cardJson && !detailJson?.data?.products?.length) {
-    return null;
+    return { offer: null, proxyUsed: anyProxyUsed };
   }
 
   const detail = detailJson?.data?.products?.[0];
   const title = (detail?.name ?? cardJson?.imt_name ?? cardJson?.subj_name ?? '').trim();
-  if (!title) return null;
+  if (!title) return { offer: null, proxyUsed: anyProxyUsed };
 
   const brand = (detail?.brand ?? cardJson?.selling?.brand_name ?? '').trim();
   const seller = (
@@ -234,10 +253,12 @@ async function fetchSingleWbCard(sku: string, dest: number): Promise<RawMarketpl
   let rating = detail?.reviewRating ?? detail?.rating ?? 0;
   let reviewsCount = detail?.feedbacks ?? 0;
   if ((rating === 0 || reviewsCount === 0) && cardJson?.imt_id) {
-    const fb = await fetchJsonWithTimeout<WbFeedbacksJson>(
+    const fbRes = await fetchJsonWithTimeout<WbFeedbacksJson>(
       `https://feedbacks2.wb.ru/feedbacks/v2/${cardJson.imt_id}`,
       3500,
+      proxyUrl,
     );
+    const fb = fbRes.data;
     if (fb) {
       const parsedVal = typeof fb.valuation === 'string' ? parseFloat(fb.valuation) : Number(fb.valuation ?? 0);
       if (Number.isFinite(parsedVal) && parsedVal > 0) rating = parsedVal;
@@ -264,27 +285,30 @@ async function fetchSingleWbCard(sku: string, dest: number): Promise<RawMarketpl
         : 'WB wbbasket.ru (карточка и фото получены, цена скрыта 403)';
 
   return {
-    marketplace: 'wildberries',
-    sku: String(num),
-    title,
-    brand,
-    price,
-    old_price: oldPrice,
-    currency: 'RUB',
-    rating: Number(Math.max(0, Math.min(5, rating)).toFixed(1)),
-    reviews_count: Math.max(0, Math.trunc(reviewsCount)),
-    delivery_hours: deliveryHours,
-    delivery_text: detail ? formatDeliveryText(deliveryHours) : 'Уточняется в WB',
-    url: sanitizeExternalMarketplaceUrl(
-      `https://www.wildberries.ru/catalog/${num}/detail.aspx`,
-      ['www.wildberries.ru', 'wildberries.ru'],
-    ),
-    image_url: hasImage ? toProxyImageUrl(rawThumb) : null,
-    image_big_url: hasImage ? toProxyImageUrl(rawBig) : null,
-    in_stock: detail ? (detail.totalQuantity ?? 1) > 0 : true,
-    seller,
-    source_note: sourceNote,
-    price_history: parsedHistory,
+    offer: {
+      marketplace: 'wildberries',
+      sku: String(num),
+      title,
+      brand,
+      price,
+      old_price: oldPrice,
+      currency: 'RUB',
+      rating: Number(Math.max(0, Math.min(5, rating)).toFixed(1)),
+      reviews_count: Math.max(0, Math.trunc(reviewsCount)),
+      delivery_hours: deliveryHours,
+      delivery_text: detail ? formatDeliveryText(deliveryHours) : 'Уточняется в WB',
+      url: sanitizeExternalMarketplaceUrl(
+        `https://www.wildberries.ru/catalog/${num}/detail.aspx`,
+        ['www.wildberries.ru', 'wildberries.ru'],
+      ),
+      image_url: hasImage ? toProxyImageUrl(rawThumb) : null,
+      image_big_url: hasImage ? toProxyImageUrl(rawBig) : null,
+      in_stock: detail ? (detail.totalQuantity ?? 1) > 0 : true,
+      seller,
+      source_note: sourceNote,
+      price_history: parsedHistory,
+    },
+    proxyUsed: anyProxyUsed,
   };
 }
 
@@ -297,13 +321,14 @@ export class WildberriesAdapter extends BaseAdapter {
     const started = Date.now();
     const checkedAt = new Date().toISOString();
     const safeDest = Number.isFinite(ctx.dest) ? Math.trunc(ctx.dest) : -1257786;
-    const proxyConfigured = Boolean(ctx.internalProxyUrl || ctx.proxyUrl);
+    const activeProxyUrl = ctx.resolvedProxyUrl ?? null;
 
     // Path A: Real SKU / WB URL lookup via wbbasket.ru CDN (works live without datacenter block!)
     const directSkus = extractWbSkus(ctx.query);
     if (directSkus.length > 0) {
-      const results = await Promise.all(directSkus.map((sku) => fetchSingleWbCard(sku, safeDest)));
-      const validOffers = results.filter((o): o is RawMarketplaceOffer => o !== null);
+      const results = await Promise.all(directSkus.map((sku) => fetchSingleWbCard(sku, safeDest, activeProxyUrl)));
+      const validOffers = results.map((r) => r.offer).filter((o): o is RawMarketplaceOffer => o !== null);
+      const anyProxyUsed = results.some((r) => r.proxyUsed);
       const latencyMs = Date.now() - started;
 
       if (validOffers.length === 0) {
@@ -320,7 +345,7 @@ export class WildberriesAdapter extends BaseAdapter {
             message: `Не удалось получить карточки WB для артикулов: ${directSkus.join(', ')}. Проверьте правильность артикулов.`,
             checked_at: checkedAt,
             endpoint_hint: 'basket-*.wbbasket.ru/info/ru/card.json',
-            proxy_used: false,
+            proxy_used: anyProxyUsed,
             started: true,
             response_received: true,
             blocked_by_antibot: false,
@@ -345,7 +370,7 @@ export class WildberriesAdapter extends BaseAdapter {
           message: `Загружено ${validOffers.length} реальных карточек WB с фото (${pricedCount} с ценой, dest=${safeDest}).`,
           checked_at: checkedAt,
           endpoint_hint: 'basket-*.wbbasket.ru/info/ru/card.json + price-history.json',
-          proxy_used: false,
+          proxy_used: anyProxyUsed,
           started: true,
           response_received: true,
           blocked_by_antibot: false,
@@ -383,6 +408,7 @@ export class WildberriesAdapter extends BaseAdapter {
     let anyResponse = false;
     let anyAntibot = false;
     let anyTimeout = false;
+    let usedProxy = false;
 
     for (const url of endpoints) {
       const remaining = totalBudgetMs - (Date.now() - started);
@@ -396,18 +422,24 @@ export class WildberriesAdapter extends BaseAdapter {
       const timer = setTimeout(() => controller.abort(), perAttemptMs);
 
       try {
-        const response = await fetch(url, {
-          method: 'GET',
-          signal: controller.signal,
-          headers: {
-            Accept: 'application/json',
-            'Accept-Language': 'ru-RU,ru;q=0.9,en-US;q=0.8',
-            'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-            Referer: 'https://www.wildberries.ru/',
-            Origin: 'https://www.wildberries.ru',
+        const fetched = await fetchWithOptionalProxy(
+          url,
+          {
+            method: 'GET',
+            signal: controller.signal,
+            headers: {
+              Accept: 'application/json',
+              'Accept-Language': 'ru-RU,ru;q=0.9,en-US;q=0.8',
+              'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+              Referer: 'https://www.wildberries.ru/',
+              Origin: 'https://www.wildberries.ru',
+            },
           },
-        });
+          activeProxyUrl,
+        );
+        const response = fetched.response;
+        if (fetched.proxyUsed) usedProxy = true;
         clearTimeout(timer);
         anyResponse = true;
         lastHttpStatus = response.status;
@@ -491,7 +523,7 @@ export class WildberriesAdapter extends BaseAdapter {
                 : 'WB search API ответил HTTP 200, но товары по запросу не найдены.',
             checked_at: checkedAt,
             endpoint_hint: new URL(url).hostname,
-            proxy_used: false,
+            proxy_used: usedProxy,
             started: true,
             response_received: true,
             blocked_by_antibot: false,
@@ -512,9 +544,9 @@ export class WildberriesAdapter extends BaseAdapter {
 
     const latencyMs = Date.now() - started;
     const state = anyAntibot ? 'antibot_blocked' : anyTimeout ? 'timeout' : lastHttpStatus ? 'http_error' : 'error';
-    const proxyHint = proxyConfigured
-      ? ' (прокси задан, для прямого обхода WB нужен локальный HTTP-агент или Playwright)'
-      : '';
+    const proxyHint = usedProxy
+      ? ' (запрос выполнен через прокси — возможно IP прокси тоже ограничен или нужен Playwright)'
+      : ' (выполнен прямой запрос)';
 
     return {
       offers: [],
@@ -531,7 +563,7 @@ export class WildberriesAdapter extends BaseAdapter {
           : lastErrorReason || 'Не удалось получить выдачу Wildberries.',
         checked_at: checkedAt,
         endpoint_hint: this.endpointHint,
-        proxy_used: false,
+        proxy_used: usedProxy,
         started: true,
         response_received: anyResponse,
         blocked_by_antibot: anyAntibot,

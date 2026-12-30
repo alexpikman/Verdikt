@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Activity, ArrowLeft, KeyRound, LockKeyhole, LogOut, Settings2, Code2 } from 'lucide-react';
-import type { AdapterStatus, CategoryRecord, SourceRecord } from '../shared/types';
+import type { AdapterStatus, CategoryRecord, NetworkEgressMode, SourceRecord } from '../shared/types';
 import { AdminConsoleView } from './components/AdminConsoleView';
+import { AdminNetworkPanel } from './components/AdminNetworkPanel';
 import { AdminOpsView } from './components/AdminOpsView';
+import { AdminVersionPanel } from './components/AdminVersionPanel';
 import { AdminXrayPanel } from './components/AdminXrayPanel';
 import { PythonBlueprintView } from './components/PythonBlueprintView';
 import { DEFAULT_SEARCH_SETTINGS, type SearchSettings } from '../shared/settings';
@@ -30,6 +32,8 @@ export default function AdminApp() {
   });
   const [settings, setSettings] = useState<SearchSettings>(DEFAULT_SEARCH_SETTINGS);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [networkMode, setNetworkMode] = useState<NetworkEgressMode>('direct');
+  const [showXrayInDirect, setShowXrayInDirect] = useState(false);
 
   const updateSettings = (patch: Partial<SearchSettings>) => {
     setSettings((current) => {
@@ -191,7 +195,22 @@ export default function AdminApp() {
         {loginError && <p role="alert" className="text-xs text-red-600">{loginError}</p>}
         {section === 'settings' ? (
           <div className="space-y-6">
-            <AdminXrayPanel />
+            <AdminVersionPanel />
+            <AdminNetworkPanel onModeChanged={setNetworkMode} />
+            {networkMode === 'proxy' || showXrayInDirect ? (
+              <AdminXrayPanel />
+            ) : (
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-[#E3E7EE] dark:border-[#222C3A] bg-white dark:bg-[#121821] px-5 py-3 text-xs text-[#64748B] dark:text-[#94A3B8]">
+                <span>Выбран прямой режим (без прокси). Настройка профиля Xray VLESS Reality скрыта.</span>
+                <button
+                  type="button"
+                  onClick={() => setShowXrayInDirect(true)}
+                  className="font-semibold text-[#005BFF] dark:text-[#60A5FA] hover:underline shrink-0"
+                >
+                  Показать настройки Xray
+                </button>
+              </div>
+            )}
             <AdminConsoleView categories={categories} sources={sources} onRefreshRegistry={refreshRegistry} dest={settings.dest} onDestChange={(value) => updateSettings({ dest: value })} minSimilarity={settings.minSimilarity} onMinSimilarityChange={(value) => updateSettings({ minSimilarity: value })} limit={settings.limit} onLimitChange={(value) => updateSettings({ limit: value })} adapterStatuses={adapterStatuses} weights={settings.weights} onWeightsChange={(value) => updateSettings({ weights: value })} onSaveSettings={handleSaveSettings} savingSettings={savingSettings} />
           </div>
         ) : section === 'ops' ? (

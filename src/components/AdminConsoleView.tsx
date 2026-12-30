@@ -550,7 +550,7 @@ export function AdminConsoleView({
               </select>
             </div>
             <div className="rounded-lg border border-[#CBD5E1] dark:border-[#334155] bg-[#F8FAFC] dark:bg-[#0E141C] p-3 text-[11px] leading-relaxed text-[#64748B] dark:text-[#94A3B8]">
-              Прокси подключается на сервере через переменную окружения <code>SCRAPER_PROXY_URL</code>. Учётные данные прокси не сохраняются в браузере.
+              Выбор между прямым подключением (для российского VPS) и прокси (<code>Xray</code> или <code>SCRAPER_PROXY_URL</code>) настраивается выше в блоке «Режим подключения парсеров». Учётные данные прокси не сохраняются в браузере.
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>

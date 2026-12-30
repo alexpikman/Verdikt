@@ -1,5 +1,6 @@
 import type { AuditProbeResult } from '../shared/types';
 import { saveAuditLogs } from './db';
+import { fetchWithOptionalProxy, resolveEffectiveProxy } from './network';
 
 interface AuditTarget {
   id: string;
@@ -158,26 +159,30 @@ const AUDIT_TARGETS: AuditTarget[] = [
   },
 ];
 
-async function probeTarget(target: AuditTarget): Promise<AuditProbeResult> {
+async function probeTarget(target: AuditTarget, proxyUrl: string | null): Promise<AuditProbeResult> {
   const started = Date.now();
   const checkedAt = new Date().toISOString();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000);
 
   try {
-    const response = await fetch(target.url, {
-      method: 'GET',
-      signal: controller.signal,
-      redirect: 'follow',
-      headers: {
-        'User-Agent':
-          target.id === 'hh_api'
-            ? 'VerdiktMetaAggregator/1.0'
-            : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-        Accept: target.parser_type === 'direct_json' ? 'application/json' : 'text/html,application/xhtml+xml,*/*;q=0.8',
-        'Accept-Language': 'ru-RU,ru;q=0.9',
+    const { response } = await fetchWithOptionalProxy(
+      target.url,
+      {
+        method: 'GET',
+        signal: controller.signal,
+        redirect: 'follow',
+        headers: {
+          'User-Agent':
+            target.id === 'hh_api'
+              ? 'VerdiktMetaAggregator/1.0'
+              : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          Accept: target.parser_type === 'direct_json' ? 'application/json' : 'text/html,application/xhtml+xml,*/*;q=0.8',
+          'Accept-Language': 'ru-RU,ru;q=0.9',
+        },
       },
-    });
+      proxyUrl,
+    );
     clearTimeout(timer);
     const latency = Date.now() - started;
 
@@ -239,11 +244,12 @@ async function probeTarget(target: AuditTarget): Promise<AuditProbeResult> {
 }
 
 export async function runLiveStoreAudit(): Promise<AuditProbeResult[]> {
+  const route = resolveEffectiveProxy();
   // Run in gentle batches of 4 to avoid triggering rate limits on our own IP
   const results: AuditProbeResult[] = [];
   for (let i = 0; i < AUDIT_TARGETS.length; i += 4) {
     const batch = AUDIT_TARGETS.slice(i, i + 4);
-    const batchResults = await Promise.all(batch.map(probeTarget));
+    const batchResults = await Promise.all(batch.map((t) => probeTarget(t, route.proxyUrl)));
     results.push(...batchResults);
   }
   saveAuditLogs(results);

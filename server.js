@@ -546,6 +546,8 @@ function seedDefaultRegistryIfEmpty() {
       { name: "Ozon", domain: "ozon.ru", category_id: "products", source_type: "marketplace", parser_mode: "gemini_search", brand_color: "#005BFF", search_url_template: "https://www.ozon.ru/search/?text={query}", priority: 10, notes: "\u041F\u043E\u0438\u0441\u043A \u0447\u0435\u0440\u0435\u0437 \u0438\u043D\u0434\u0435\u043A\u0441 + Playwright \u0432 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E\u043C Python" },
       { name: "\u042F\u043D\u0434\u0435\u043A\u0441 \u041C\u0430\u0440\u043A\u0435\u0442", domain: "market.yandex.ru", category_id: "products", source_type: "marketplace", parser_mode: "gemini_search", brand_color: "#EAB308", search_url_template: "https://market.yandex.ru/search?text={query}", priority: 9, notes: "\u0421\u0440\u0430\u0432\u043D\u0435\u043D\u0438\u0435 \u0446\u0435\u043D \u0438 \u0440\u0435\u0439\u0442\u0438\u043D\u0433\u0430" },
       { name: "DNS", domain: "dns-shop.ru", category_id: "products", source_type: "marketplace", parser_mode: "gemini_search", brand_color: "#F97316", search_url_template: "https://www.dns-shop.ru/search/?q={query}", priority: 8, notes: "\u042D\u043B\u0435\u043A\u0442\u0440\u043E\u043D\u0438\u043A\u0430 \u0438 \u0431\u044B\u0442\u043E\u0432\u0430\u044F \u0442\u0435\u0445\u043D\u0438\u043A\u0430" },
+      { name: "\u041C.\u0412\u0438\u0434\u0435\u043E", domain: "mvideo.ru", category_id: "products", source_type: "marketplace", parser_mode: "gemini_search", brand_color: "#DC2626", search_url_template: "https://www.mvideo.ru/product-list-page?q={query}", priority: 8, notes: "\u0411\u044B\u0442\u043E\u0432\u0430\u044F \u0442\u0435\u0445\u043D\u0438\u043A\u0430 \u0438 \u044D\u043B\u0435\u043A\u0442\u0440\u043E\u043D\u0438\u043A\u0430" },
+      { name: "\u0421\u0438\u0442\u0438\u043B\u0438\u043D\u043A", domain: "citilink.ru", category_id: "products", source_type: "marketplace", parser_mode: "gemini_search", brand_color: "#F97316", search_url_template: "https://www.citilink.ru/search/?text={query}", priority: 8, notes: "\u041A\u043E\u043C\u043F\u044C\u044E\u0442\u0435\u0440\u044B, \u044D\u043B\u0435\u043A\u0442\u0440\u043E\u043D\u0438\u043A\u0430 \u0438 \u0442\u0435\u0445\u043D\u0438\u043A\u0430" },
       { name: "\u0410\u0432\u0438\u0442\u043E", domain: "avito.ru", category_id: "products", source_type: "classifier", parser_mode: "gemini_search", brand_color: "#0EA5E9", search_url_template: "https://www.avito.ru/?q={query}", priority: 7, notes: "\u041D\u043E\u0432\u044B\u0435 \u0438 \u0431/\u0443 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u044F" },
       { name: "\u041E\u0442\u0437\u043E\u0432\u0438\u043A", domain: "otzovik.com", category_id: "products", source_type: "reviews", parser_mode: "gemini_search", brand_color: "#16A34A", search_url_template: "https://otzovik.com/?search_text={query}", priority: 9, notes: "\u041D\u0435\u0437\u0430\u0432\u0438\u0441\u0438\u043C\u044B\u0435 \u043E\u0442\u0437\u044B\u0432\u044B \u043F\u043E\u043A\u0443\u043F\u0430\u0442\u0435\u043B\u0435\u0439" },
       { name: "Irecommend", domain: "irecommend.ru", category_id: "products", source_type: "reviews", parser_mode: "gemini_search", brand_color: "#DB2777", search_url_template: "https://irecommend.ru/srch?query={query}", priority: 8, notes: "\u0420\u0430\u0437\u0432\u0451\u0440\u043D\u0443\u0442\u044B\u0435 \u043E\u0442\u0437\u044B\u0432\u044B \u0441 \u0444\u043E\u0442\u043E" },
@@ -586,6 +588,36 @@ function seedDefaultRegistryIfEmpty() {
     const now = (/* @__PURE__ */ new Date()).toISOString();
     db.prepare(`INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (1, 'initial_verdikt_schema', ?)`).run(now);
     db.prepare(`INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (2, 'cache_scheduler_audit_tables', ?)`).run(now);
+  }
+  const mig3Count = db.prepare(`SELECT COUNT(*) AS cnt FROM schema_migrations WHERE version = 3`).get().cnt;
+  if (mig3Count === 0) {
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const extraProductSources = [
+      { name: "\u041C.\u0412\u0438\u0434\u0435\u043E", domain: "mvideo.ru", category_id: "products", source_type: "marketplace", parser_mode: "gemini_search", brand_color: "#DC2626", search_url_template: "https://www.mvideo.ru/product-list-page?q={query}", priority: 8, notes: "\u0411\u044B\u0442\u043E\u0432\u0430\u044F \u0442\u0435\u0445\u043D\u0438\u043A\u0430 \u0438 \u044D\u043B\u0435\u043A\u0442\u0440\u043E\u043D\u0438\u043A\u0430" },
+      { name: "\u0421\u0438\u0442\u0438\u043B\u0438\u043D\u043A", domain: "citilink.ru", category_id: "products", source_type: "marketplace", parser_mode: "gemini_search", brand_color: "#F97316", search_url_template: "https://www.citilink.ru/search/?text={query}", priority: 8, notes: "\u041A\u043E\u043C\u043F\u044C\u044E\u0442\u0435\u0440\u044B, \u044D\u043B\u0435\u043A\u0442\u0440\u043E\u043D\u0438\u043A\u0430 \u0438 \u0442\u0435\u0445\u043D\u0438\u043A\u0430" }
+    ];
+    const checkExists = db.prepare(
+      `SELECT COUNT(*) AS cnt FROM sources_registry WHERE category_id = ? AND LOWER(domain) LIKE ?`
+    );
+    const insExtra = db.prepare(
+      `INSERT INTO sources_registry (
+        name, domain, category_id, source_type, parser_mode,
+        brand_color, search_url_template, priority, enabled, notes, created_at
+      ) VALUES (
+        @name, @domain, @category_id, @source_type, @parser_mode,
+        @brand_color, @search_url_template, @priority, 1, @notes, @created_at
+      )`
+    );
+    const tx = db.transaction(() => {
+      for (const s of extraProductSources) {
+        const exists = checkExists.get(s.category_id, `%${s.domain.toLowerCase()}%`).cnt > 0;
+        if (!exists) {
+          insExtra.run({ ...s, created_at: now });
+        }
+      }
+      db.prepare(`INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (3, 'add_mvideo_citilink_sources', ?)`).run(now);
+    });
+    tx();
   }
   const taskCount = db.prepare(`SELECT COUNT(*) AS cnt FROM scheduled_tasks`).get().cnt;
   if (taskCount === 0) {
@@ -1353,6 +1385,26 @@ function formatDeliveryText(hours) {
   const suffix = days >= 2 && days <= 4 ? "\u0434\u043D\u044F" : "\u0434\u043D\u0435\u0439";
   return `${days} ${suffix} (${safeHours} \u0447)`;
 }
+function validateProxyUrl(raw) {
+  if (!raw || !raw.trim()) {
+    return { valid: true, sanitized: void 0 };
+  }
+  let parsed;
+  try {
+    parsed = new URL(raw.trim());
+  } catch {
+    return { valid: false, error: "\u041D\u0435\u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u044B\u0439 \u0444\u043E\u0440\u043C\u0430\u0442 URL \u043F\u0440\u043E\u043A\u0441\u0438" };
+  }
+  if (!["http:", "https:", "socks5:"].includes(parsed.protocol)) {
+    return { valid: false, error: "\u0420\u0430\u0437\u0440\u0435\u0448\u0435\u043D\u044B \u0442\u043E\u043B\u044C\u043A\u043E \u0441\u0445\u0435\u043C\u044B http, https \u0438\u043B\u0438 socks5" };
+  }
+  const host = parsed.hostname.toLowerCase();
+  const blocked = host === "localhost" || host === "::1" || host === "0.0.0.0" || host.endsWith(".local") || /^127\./.test(host) || /^10\./.test(host) || /^169\.254\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[0-1])\./.test(host);
+  if (blocked) {
+    return { valid: false, error: "\u041B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0435 \u0438 \u043F\u0440\u0438\u0432\u0430\u0442\u043D\u044B\u0435 \u0430\u0434\u0440\u0435\u0441\u0430 \u043F\u0440\u043E\u043A\u0441\u0438 \u0437\u0430\u0431\u043B\u043E\u043A\u0438\u0440\u043E\u0432\u0430\u043D\u044B \u043F\u043E\u043B\u0438\u0442\u0438\u043A\u043E\u0439 \u0431\u0435\u0437\u043E\u043F\u0430\u0441\u043D\u043E\u0441\u0442\u0438" };
+  }
+  return { valid: true, sanitized: parsed.toString() };
+}
 function sanitizeExternalMarketplaceUrl(url, allowedHosts) {
   try {
     const parsed = new URL(url);
@@ -1368,12 +1420,144 @@ function sanitizeExternalMarketplaceUrl(url, allowedHosts) {
     return `https://${allowedHosts[0]}`;
   }
 }
+function detectAntibotHtml(rawHtml, finalUrl = "") {
+  const head = rawHtml.slice(0, 1e4);
+  if (/showcaptcha|smartcaptcha|captcha/i.test(finalUrl)) return true;
+  return /вы не робот\?|smartcaptcha|showcaptcha|recaptcha|hcaptcha|qrator|ddos-guard|checking your browser|access denied|cf-browser-verification|servicepipe|var\s+__js_p|подозрительный трафик/i.test(
+    head
+  );
+}
+var TRACKING_PARAMS = /* @__PURE__ */ new Set([
+  "cpc",
+  "do-waremd5",
+  "show-uid",
+  "from-show-uid",
+  "ogv",
+  "cc",
+  "sponsoredurl",
+  "yclid",
+  "gclid",
+  "fbclid",
+  "rs",
+  "at",
+  "erid",
+  "clid",
+  "referrer",
+  "from",
+  "ref",
+  "lr",
+  "hid",
+  "nid",
+  "suggest_reqid",
+  "uniq_id",
+  "cpa",
+  "src_pof",
+  "icookie",
+  "baobab_event_id"
+]);
+function normalizeOfferUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl.trim());
+    u.hash = "";
+    const host = u.hostname.toLowerCase().replace(/^www\./, "");
+    u.hostname = host;
+    const cleanParams = new URLSearchParams();
+    for (const [k, v] of u.searchParams.entries()) {
+      const kl = k.toLowerCase();
+      if (kl.startsWith("utm_") || TRACKING_PARAMS.has(kl)) continue;
+      cleanParams.append(k, v);
+    }
+    cleanParams.sort();
+    const qs = cleanParams.toString();
+    let pathname = u.pathname.replace(/\/+$/, "");
+    if (!pathname) pathname = "/";
+    return `${u.protocol}//${host}${pathname}${qs ? `?${qs}` : ""}`;
+  } catch {
+    return rawUrl.trim().toLowerCase().replace(/\/+$/, "");
+  }
+}
+function offerRichnessScore(o) {
+  let score = 0;
+  if (o.price > 0) score += 10;
+  if (o.rating > 0) score += 4;
+  if (o.reviews_count > 0) score += 3;
+  if (o.image_url) score += 3;
+  if (o.old_price && o.old_price > o.price) score += 1;
+  if (o.reviews_url) score += 1;
+  if (o.trust_score !== void 0) score += 1;
+  if (o.pros && o.pros.length > 0) score += 1;
+  if (o.source_note && o.source_note.includes("\u041F\u0440\u044F\u043C\u043E\u0439")) score += 2;
+  return score;
+}
+function isSyntheticSku(marketplace, sku) {
+  const s = sku.trim().toLowerCase();
+  if (!s) return true;
+  if (s === `${marketplace.toLowerCase()}` || s.startsWith(`${marketplace.toLowerCase()}-`)) {
+    return /-\d+$/.test(s);
+  }
+  return false;
+}
+function deduplicateOffers(offers) {
+  const result = [];
+  const indexByUrl = /* @__PURE__ */ new Map();
+  const indexBySku = /* @__PURE__ */ new Map();
+  for (const offer of offers) {
+    const normUrl = normalizeOfferUrl(offer.url);
+    const hasRealSku = !isSyntheticSku(offer.marketplace, offer.sku);
+    const skuKey = hasRealSku ? `${offer.marketplace.toLowerCase()}::${offer.sku.trim().toLowerCase()}` : null;
+    const existingUrlIdx = indexByUrl.get(normUrl);
+    const existingSkuIdx = skuKey ? indexBySku.get(skuKey) : void 0;
+    const existingIdx = existingUrlIdx ?? existingSkuIdx;
+    if (existingIdx === void 0) {
+      const idx = result.length;
+      result.push(offer);
+      indexByUrl.set(normUrl, idx);
+      if (skuKey) indexBySku.set(skuKey, idx);
+      continue;
+    }
+    const current = result[existingIdx];
+    const preferNew = offerRichnessScore(offer) > offerRichnessScore(current);
+    if (preferNew) {
+      result[existingIdx] = {
+        ...current,
+        ...offer,
+        image_url: offer.image_url ?? current.image_url,
+        image_big_url: offer.image_big_url ?? current.image_big_url,
+        reviews_url: offer.reviews_url ?? current.reviews_url,
+        price_history: offer.price_history ?? current.price_history,
+        trust_score: offer.trust_score ?? current.trust_score,
+        trust_verdict: offer.trust_verdict ?? current.trust_verdict,
+        trust_reason: offer.trust_reason ?? current.trust_reason
+      };
+    } else {
+      result[existingIdx] = {
+        ...current,
+        image_url: current.image_url ?? offer.image_url,
+        image_big_url: current.image_big_url ?? offer.image_big_url,
+        reviews_url: current.reviews_url ?? offer.reviews_url,
+        price_history: current.price_history ?? offer.price_history,
+        trust_score: current.trust_score ?? offer.trust_score,
+        trust_verdict: current.trust_verdict ?? offer.trust_verdict,
+        trust_reason: current.trust_reason ?? offer.trust_reason
+      };
+    }
+    indexByUrl.set(normUrl, existingIdx);
+    if (skuKey) indexBySku.set(skuKey, existingIdx);
+  }
+  return result;
+}
 var ALLOWED_IMAGE_HOST_SUFFIXES = [
   ".wbbasket.ru",
   ".wb.ru",
   ".ozone.ru",
   ".ozon.ru",
-  "avatars.mds.yandex.net"
+  "avatars.mds.yandex.net",
+  "img.mvideo.ru",
+  ".mvideo.ru",
+  "cdn.citilink.ru",
+  ".citilink.ru",
+  "c.dns-shop.ru",
+  ".dns-shop.ru"
 ];
 function isAllowedImageUrl(raw) {
   try {
@@ -1572,17 +1756,18 @@ var WildberriesAdapter = class extends BaseAdapter {
     super(...arguments);
     this.marketplace = "wildberries";
     this.label = "Wildberries";
-    this.endpointHint = "search.wb.ru v9 + wbbasket.ru card.json / images";
+    this.endpointHint = "search.wb.ru v9 / u-search.wb.ru v18 + wbbasket.ru";
   }
   async search(ctx) {
     const started = Date.now();
     const checkedAt = (/* @__PURE__ */ new Date()).toISOString();
     const safeDest = Number.isFinite(ctx.dest) ? Math.trunc(ctx.dest) : -1257786;
+    const proxyConfigured = Boolean(ctx.internalProxyUrl || ctx.proxyUrl);
     const directSkus = extractWbSkus(ctx.query);
     if (directSkus.length > 0) {
       const results = await Promise.all(directSkus.map((sku) => fetchSingleWbCard(sku, safeDest)));
       const validOffers = results.filter((o) => o !== null);
-      const latencyMs = Date.now() - started;
+      const latencyMs2 = Date.now() - started;
       if (validOffers.length === 0) {
         return {
           offers: [],
@@ -1592,12 +1777,18 @@ var WildberriesAdapter = class extends BaseAdapter {
             state: "http_error",
             offers_count: 0,
             live_offers_count: 0,
-            latency_ms: latencyMs,
+            latency_ms: latencyMs2,
             http_status: 404,
             message: `\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u043B\u0443\u0447\u0438\u0442\u044C \u043A\u0430\u0440\u0442\u043E\u0447\u043A\u0438 WB \u0434\u043B\u044F \u0430\u0440\u0442\u0438\u043A\u0443\u043B\u043E\u0432: ${directSkus.join(", ")}. \u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043F\u0440\u0430\u0432\u0438\u043B\u044C\u043D\u043E\u0441\u0442\u044C \u0430\u0440\u0442\u0438\u043A\u0443\u043B\u043E\u0432.`,
             checked_at: checkedAt,
             endpoint_hint: "basket-*.wbbasket.ru/info/ru/card.json",
-            proxy_used: false
+            proxy_used: false,
+            started: true,
+            response_received: true,
+            blocked_by_antibot: false,
+            timed_out: false,
+            runtime_available: true,
+            error_reason: "\u041A\u0430\u0440\u0442\u043E\u0447\u043A\u0438 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u044B \u043D\u0430 CDN wbbasket.ru \u043F\u043E \u0443\u043A\u0430\u0437\u0430\u043D\u043D\u044B\u043C \u0430\u0440\u0442\u0438\u043A\u0443\u043B\u0430\u043C."
           }
         };
       }
@@ -1610,16 +1801,21 @@ var WildberriesAdapter = class extends BaseAdapter {
           state: "ok",
           offers_count: validOffers.length,
           live_offers_count: validOffers.length,
-          latency_ms: latencyMs,
+          latency_ms: latencyMs2,
           http_status: 200,
           message: `\u0417\u0430\u0433\u0440\u0443\u0436\u0435\u043D\u043E ${validOffers.length} \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0445 \u043A\u0430\u0440\u0442\u043E\u0447\u0435\u043A WB \u0441 \u0444\u043E\u0442\u043E (${pricedCount} \u0441 \u0446\u0435\u043D\u043E\u0439, dest=${safeDest}).`,
           checked_at: checkedAt,
           endpoint_hint: "basket-*.wbbasket.ru/info/ru/card.json + price-history.json",
-          proxy_used: false
+          proxy_used: false,
+          started: true,
+          response_received: true,
+          blocked_by_antibot: false,
+          timed_out: false,
+          runtime_available: true
         }
       };
     }
-    const timeoutMs = ctx.timeoutMs ?? 6500;
+    const totalBudgetMs = Math.max(3500, ctx.timeoutMs ?? 6e3);
     const params = new URLSearchParams({
       ab_testing: "false",
       appType: "1",
@@ -1634,117 +1830,387 @@ var WildberriesAdapter = class extends BaseAdapter {
       spp: "30",
       suppressSpellcheck: "false"
     });
-    const url = `https://search.wb.ru/exactmatch/ru/common/v9/search?${params.toString()}`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const response = await fetch(url, {
-        method: "GET",
-        signal: controller.signal,
-        headers: {
-          Accept: "application/json",
-          "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8",
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-          Referer: "https://www.wildberries.ru/",
-          Origin: "https://www.wildberries.ru"
+    const endpoints = [
+      `https://search.wb.ru/exactmatch/ru/common/v9/search?${params.toString()}`,
+      `https://u-search.wb.ru/exactmatch/ru/common/v18/search?${params.toString()}`,
+      `https://search.wb.ru/exactmatch/ru/common/v13/search?${params.toString()}`
+    ];
+    let lastHttpStatus = null;
+    let lastErrorReason = "";
+    let anyResponse = false;
+    let anyAntibot = false;
+    let anyTimeout = false;
+    for (const url of endpoints) {
+      const remaining = totalBudgetMs - (Date.now() - started);
+      if (remaining < 900) {
+        anyTimeout = true;
+        break;
+      }
+      const perAttemptMs = Math.min(3500, remaining);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), perAttemptMs);
+      try {
+        const response = await fetch(url, {
+          method: "GET",
+          signal: controller.signal,
+          headers: {
+            Accept: "application/json",
+            "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            Referer: "https://www.wildberries.ru/",
+            Origin: "https://www.wildberries.ru"
+          }
+        });
+        clearTimeout(timer);
+        anyResponse = true;
+        lastHttpStatus = response.status;
+        if (response.status === 403 || response.status === 429) {
+          anyAntibot = true;
+          lastErrorReason = response.status === 403 ? "\u0410\u043D\u0442\u0438\u0431\u043E\u0442 WB (HTTP 403) \u0431\u043B\u043E\u043A\u0438\u0440\u0443\u0435\u0442 \u043F\u043E\u0438\u0441\u043A \u043F\u043E \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u044E \u0441 \u043E\u0431\u043B\u0430\u0447\u043D\u044B\u0445 IP." : "Wildberries \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0438\u043B \u0447\u0430\u0441\u0442\u043E\u0442\u0443 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 (HTTP 429).";
+          if (response.status === 429) break;
+          continue;
         }
-      });
-      clearTimeout(timer);
-      const latencyMs = Date.now() - started;
-      if (!response.ok) {
+        if (!response.ok) {
+          lastErrorReason = `Wildberries \u0432\u0435\u0440\u043D\u0443\u043B HTTP ${response.status}.`;
+          continue;
+        }
+        const data = await response.json();
+        const products = data.data?.products ?? data.products ?? [];
+        const normalized = [];
+        for (const item of products.slice(0, Math.max(1, Math.min(ctx.limit, 20)))) {
+          const sku = item.id ? String(item.id) : "";
+          if (!sku || !item.name) continue;
+          const sizePrice = item.sizes?.[0]?.price;
+          const saleKopecks = sizePrice?.product ?? sizePrice?.total ?? item.salePriceU ?? item.priceU ?? 0;
+          const oldKopecks = sizePrice?.basic ?? item.priceU ?? 0;
+          const price = Math.round(saleKopecks / 100);
+          if (price <= 0) continue;
+          const oldPrice = oldKopecks > saleKopecks ? Math.round(oldKopecks / 100) : null;
+          const deliveryHours = Math.max(12, Math.round((item.time1 ?? 24) + (item.time2 ?? 18)));
+          const rawRating = item.reviewRating ?? item.rating ?? 0;
+          const images = buildWbImageUrls(sku);
+          normalized.push({
+            marketplace: "wildberries",
+            platform_name: "Wildberries",
+            brand_color: "#CB11AB",
+            sku,
+            title: String(item.name).trim(),
+            brand: String(item.brand ?? "").trim(),
+            price,
+            old_price: oldPrice,
+            price_display: `${price.toLocaleString("ru-RU")} \u20BD`,
+            currency: "RUB",
+            rating: Number(Math.max(0, Math.min(5, rawRating)).toFixed(1)),
+            reviews_count: Math.max(0, Math.trunc(item.feedbacks ?? 0)),
+            delivery_hours: deliveryHours,
+            delivery_text: formatDeliveryText(deliveryHours),
+            url: sanitizeExternalMarketplaceUrl(
+              `https://www.wildberries.ru/catalog/${sku}/detail.aspx`,
+              ["www.wildberries.ru", "wildberries.ru"]
+            ),
+            image_url: images.thumb,
+            image_big_url: images.big,
+            in_stock: (item.totalQuantity ?? 1) > 0,
+            seller: String(item.supplier ?? "Wildberries Seller").trim(),
+            source_note: "\u041F\u0440\u044F\u043C\u043E\u0439 \u043F\u0430\u0440\u0441\u0438\u043D\u0433 WB search API"
+          });
+        }
+        const latencyMs2 = Date.now() - started;
         return {
-          offers: [],
+          offers: normalized,
           status: {
             marketplace: "wildberries",
             label: this.label,
-            state: response.status === 403 || response.status === 429 ? "antibot_blocked" : "http_error",
-            offers_count: 0,
-            live_offers_count: 0,
-            latency_ms: latencyMs,
+            state: normalized.length > 0 ? "ok" : "http_error",
+            offers_count: normalized.length,
+            live_offers_count: normalized.length,
+            latency_ms: latencyMs2,
             http_status: response.status,
-            message: response.status === 403 ? "search.wb.ru \u0432\u0435\u0440\u043D\u0443\u043B HTTP 403 (\u0430\u043D\u0442\u0438\u0431\u043E\u0442 WB \u0431\u043B\u043E\u043A\u0438\u0440\u0443\u0435\u0442 \u043F\u043E\u0438\u0441\u043A \u043F\u043E \u043A\u043B\u044E\u0447\u0435\u0432\u044B\u043C \u0441\u043B\u043E\u0432\u0430\u043C \u0441 \u043E\u0431\u043B\u0430\u0447\u043D\u044B\u0445 IP). \u0412\u0441\u0442\u0430\u0432\u044C\u0442\u0435 \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0439 \u0430\u0440\u0442\u0438\u043A\u0443\u043B \u0438\u043B\u0438 \u0441\u0441\u044B\u043B\u043A\u0443 WB (wbbasket.ru \u0440\u0430\u0431\u043E\u0442\u0430\u0435\u0442 \u043D\u0430\u043F\u0440\u044F\u043C\u0443\u044E) \u043B\u0438\u0431\u043E \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u0435 Python-\u0431\u044D\u043A\u0435\u043D\u0434 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E." : response.status === 429 ? "Wildberries \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0438\u043B \u0447\u0430\u0441\u0442\u043E\u0442\u0443 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 (HTTP 429). \u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0443 \u0447\u0443\u0442\u044C \u043F\u043E\u0437\u0436\u0435." : `Wildberries \u0432\u0435\u0440\u043D\u0443\u043B \u0441\u0442\u0430\u0442\u0443\u0441 HTTP ${response.status}.`,
+            message: normalized.length > 0 ? `\u041D\u0430\u043F\u0440\u044F\u043C\u0443\u044E \u043F\u043E\u043B\u0443\u0447\u0435\u043D\u043E ${normalized.length} \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0445 \u043E\u0444\u0444\u0435\u0440\u043E\u0432 \u0441 \u0438\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u044F\u043C\u0438 (dest=${safeDest}).` : "WB search API \u043E\u0442\u0432\u0435\u0442\u0438\u043B HTTP 200, \u043D\u043E \u0442\u043E\u0432\u0430\u0440\u044B \u043F\u043E \u0437\u0430\u043F\u0440\u043E\u0441\u0443 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u044B.",
             checked_at: checkedAt,
-            endpoint_hint: this.endpointHint,
-            proxy_used: false
+            endpoint_hint: new URL(url).hostname,
+            proxy_used: false,
+            started: true,
+            response_received: true,
+            blocked_by_antibot: false,
+            timed_out: false,
+            runtime_available: true,
+            error_reason: normalized.length > 0 ? void 0 : "\u041F\u0443\u0441\u0442\u0430\u044F \u0432\u044B\u0434\u0430\u0447\u0430 WB search API."
           }
         };
+      } catch (err) {
+        clearTimeout(timer);
+        const isTimeout = err instanceof Error && err.name === "AbortError";
+        if (isTimeout) anyTimeout = true;
+        lastErrorReason = isTimeout ? `\u0422\u0430\u0439\u043C\u0430\u0443\u0442 WB API (${perAttemptMs} \u043C\u0441).` : `\u0421\u0435\u0442\u0435\u0432\u0430\u044F \u043E\u0448\u0438\u0431\u043A\u0430 WB API: ${err instanceof Error ? err.message : "fetch failed"}.`;
       }
-      const data = await response.json();
-      const products = data.data?.products ?? data.products ?? [];
-      const normalized = [];
-      for (const item of products.slice(0, Math.max(1, Math.min(ctx.limit, 20)))) {
-        const sku = item.id ? String(item.id) : "";
-        if (!sku || !item.name) continue;
-        const sizePrice = item.sizes?.[0]?.price;
-        const saleKopecks = sizePrice?.product ?? sizePrice?.total ?? item.salePriceU ?? item.priceU ?? 0;
-        const oldKopecks = sizePrice?.basic ?? item.priceU ?? 0;
-        const price = Math.round(saleKopecks / 100);
-        if (price <= 0) continue;
-        const oldPrice = oldKopecks > saleKopecks ? Math.round(oldKopecks / 100) : null;
-        const deliveryHours = Math.max(12, Math.round((item.time1 ?? 24) + (item.time2 ?? 18)));
-        const rawRating = item.reviewRating ?? item.rating ?? 0;
-        const images = buildWbImageUrls(sku);
-        normalized.push({
-          marketplace: "wildberries",
-          sku,
-          title: String(item.name).trim(),
-          brand: String(item.brand ?? "").trim(),
-          price,
-          old_price: oldPrice,
-          currency: "RUB",
-          rating: Number(Math.max(0, Math.min(5, rawRating)).toFixed(1)),
-          reviews_count: Math.max(0, Math.trunc(item.feedbacks ?? 0)),
-          delivery_hours: deliveryHours,
-          delivery_text: formatDeliveryText(deliveryHours),
-          url: sanitizeExternalMarketplaceUrl(
-            `https://www.wildberries.ru/catalog/${sku}/detail.aspx`,
-            ["www.wildberries.ru", "wildberries.ru"]
-          ),
-          image_url: images.thumb,
-          image_big_url: images.big,
-          in_stock: (item.totalQuantity ?? 1) > 0,
-          seller: String(item.supplier ?? "Wildberries Seller").trim(),
-          source_note: "WB live search.wb.ru"
-        });
+    }
+    const latencyMs = Date.now() - started;
+    const state = anyAntibot ? "antibot_blocked" : anyTimeout ? "timeout" : lastHttpStatus ? "http_error" : "error";
+    const proxyHint = proxyConfigured ? " (\u043F\u0440\u043E\u043A\u0441\u0438 \u0437\u0430\u0434\u0430\u043D, \u0434\u043B\u044F \u043F\u0440\u044F\u043C\u043E\u0433\u043E \u043E\u0431\u0445\u043E\u0434\u0430 WB \u043D\u0443\u0436\u0435\u043D \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0439 HTTP-\u0430\u0433\u0435\u043D\u0442 \u0438\u043B\u0438 Playwright)" : "";
+    return {
+      offers: [],
+      status: {
+        marketplace: "wildberries",
+        label: this.label,
+        state,
+        offers_count: 0,
+        live_offers_count: 0,
+        latency_ms: latencyMs,
+        http_status: lastHttpStatus,
+        message: anyAntibot ? `${lastErrorReason} \u041F\u043E\u0438\u0441\u043A \u043F\u043E \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u044E \u0432\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F \u0447\u0435\u0440\u0435\u0437 \u0440\u0435\u0437\u0435\u0440\u0432\u043D\u044B\u0439 \u043C\u0435\u0442\u0430\u043F\u043E\u0438\u0441\u043A; \u043F\u0440\u044F\u043C\u044B\u0435 \u0430\u0440\u0442\u0438\u043A\u0443\u043B\u044B/\u0441\u0441\u044B\u043B\u043A\u0438 WB \u0440\u0430\u0431\u043E\u0442\u0430\u044E\u0442 \u0431\u0435\u0437 \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u0438\u0439${proxyHint}.` : lastErrorReason || "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u043B\u0443\u0447\u0438\u0442\u044C \u0432\u044B\u0434\u0430\u0447\u0443 Wildberries.",
+        checked_at: checkedAt,
+        endpoint_hint: this.endpointHint,
+        proxy_used: false,
+        started: true,
+        response_received: anyResponse,
+        blocked_by_antibot: anyAntibot,
+        timed_out: anyTimeout,
+        runtime_available: true,
+        error_reason: lastErrorReason || "Wildberries \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u0441 \u0442\u0435\u043A\u0443\u0449\u0435\u0433\u043E IP."
       }
-      return {
-        offers: normalized,
-        status: {
-          marketplace: "wildberries",
-          label: this.label,
-          state: "ok",
-          offers_count: normalized.length,
-          live_offers_count: normalized.length,
-          latency_ms: latencyMs,
-          http_status: response.status,
-          message: `\u041F\u043E\u043B\u0443\u0447\u0435\u043D\u043E ${normalized.length} \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0445 \u043E\u0444\u0444\u0435\u0440\u043E\u0432 \u0441 \u0438\u0437\u043E\u0431\u0440\u0430\u0436\u0435\u043D\u0438\u044F\u043C\u0438 (dest=${safeDest}).`,
-          checked_at: checkedAt,
-          endpoint_hint: this.endpointHint,
-          proxy_used: false
+    };
+  }
+};
+
+// server/adapters/ozon.ts
+function parsePriceRub(raw) {
+  const digits = raw.replace(/[^\d]/g, "");
+  const n = Number(digits);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
+function parseOzonWidgetOffers(payload, limit) {
+  const offers = [];
+  if (!payload || typeof payload !== "object") return offers;
+  const widgetStates = payload.widgetStates;
+  if (!widgetStates || typeof widgetStates !== "object") return offers;
+  for (const [key, rawJson] of Object.entries(widgetStates)) {
+    if (!key.includes("searchResults") && !key.includes("tileGrid")) continue;
+    if (typeof rawJson !== "string") continue;
+    let parsed;
+    try {
+      parsed = JSON.parse(rawJson);
+    } catch {
+      continue;
+    }
+    const items = Array.isArray(parsed.items) ? parsed.items : [];
+    for (const item of items) {
+      if (offers.length >= limit) break;
+      const action = item.action;
+      const rawLink = typeof action?.link === "string" ? action.link : "";
+      if (!rawLink.startsWith("/product/")) continue;
+      const skuMatch = rawLink.match(/-(\d{6,14})\/?(?:\?|$)/) ?? rawLink.match(/\/product\/(\d{6,14})/);
+      const sku = skuMatch?.[1] ?? "";
+      const fullUrl = sanitizeExternalMarketplaceUrl(`https://www.ozon.ru${rawLink.split("?")[0]}`, [
+        "www.ozon.ru",
+        "ozon.ru"
+      ]);
+      const mainState = Array.isArray(item.mainState) ? item.mainState : [];
+      let title = "";
+      let price = 0;
+      let oldPrice = null;
+      let rating = 0;
+      let reviewsCount = 0;
+      for (const state of mainState) {
+        const type = String(state.type ?? "");
+        if (type === "textAtom" && !title) {
+          const text = state.textAtom?.text?.trim();
+          if (text && text.length >= 6) title = text;
+        } else if (type === "priceV2") {
+          const prices = state.priceV2?.price;
+          if (Array.isArray(prices)) {
+            for (const p of prices) {
+              const val = parsePriceRub(String(p.text ?? ""));
+              if (val <= 0) continue;
+              if (p.textStyle === "PRICE" || price === 0) price = val;
+              else if (val > price) oldPrice = val;
+            }
+          }
+        } else if (type === "labelList") {
+          const itemsList = state.labelList?.items ?? [];
+          for (const lbl of itemsList) {
+            const t = String(lbl.title ?? "");
+            const rMatch = t.match(/([1-5][.,]\d)/);
+            if (rMatch && rating === 0) rating = parseFloat(rMatch[1].replace(",", "."));
+            const revMatch = t.replace(/\s+/g, "").match(/(\d+)\s*отз/i);
+            if (revMatch && reviewsCount === 0) reviewsCount = Number(revMatch[1]);
+          }
         }
-      };
-    } catch (err) {
-      clearTimeout(timer);
-      const latencyMs = Date.now() - started;
-      const isTimeout = err instanceof Error && err.name === "AbortError";
-      const detail = err instanceof Error ? err.message : "Network error";
+      }
+      if (!title || price <= 0) continue;
+      const tileImage = item.tileImage;
+      const rawImg = tileImage?.items?.[0]?.image?.link ?? null;
+      const proxyImg = rawImg ? toProxyImageUrl(rawImg) : null;
+      offers.push({
+        marketplace: "ozon",
+        platform_name: "Ozon",
+        brand_color: "#005BFF",
+        sku: sku || `ozon-${offers.length + 1}`,
+        title,
+        brand: title.split(/\s+/)[0] ?? "",
+        price,
+        old_price: oldPrice && oldPrice > price ? oldPrice : null,
+        price_display: `${price.toLocaleString("ru-RU")} \u20BD`,
+        currency: "RUB",
+        rating: Number(Math.max(0, Math.min(5, rating)).toFixed(1)),
+        reviews_count: Math.max(0, Math.trunc(reviewsCount)),
+        delivery_hours: 48,
+        delivery_text: "\u0423\u0442\u043E\u0447\u043D\u044F\u0435\u0442\u0441\u044F \u043D\u0430 Ozon",
+        url: fullUrl,
+        image_url: proxyImg,
+        image_big_url: proxyImg,
+        in_stock: true,
+        seller: "Ozon",
+        source_note: "\u041F\u0440\u044F\u043C\u043E\u0439 \u043F\u0430\u0440\u0441\u0438\u043D\u0433 Ozon entrypoint-api.bx"
+      });
+    }
+  }
+  return offers;
+}
+var OzonAdapter = class extends BaseAdapter {
+  constructor() {
+    super(...arguments);
+    this.marketplace = "ozon";
+    this.label = "Ozon";
+    this.endpointHint = "ozon.ru/api/entrypoint-api.bx/page/json/v2";
+  }
+  async search(ctx) {
+    const started = Date.now();
+    const checkedAt = (/* @__PURE__ */ new Date()).toISOString();
+    const proxyValidation = validateProxyUrl(ctx.proxyUrl);
+    if (!proxyValidation.valid) {
       return {
         offers: [],
         status: {
-          marketplace: "wildberries",
+          marketplace: "ozon",
           label: this.label,
-          state: isTimeout ? "timeout" : "error",
+          state: "error",
           offers_count: 0,
           live_offers_count: 0,
-          latency_ms: latencyMs,
+          latency_ms: Date.now() - started,
           http_status: null,
-          message: isTimeout ? `\u0422\u0430\u0439\u043C\u0430\u0443\u0442 WB API (${timeoutMs} \u043C\u0441).` : `\u0421\u0435\u0442\u0435\u0432\u0430\u044F \u043E\u0448\u0438\u0431\u043A\u0430 WB API: ${detail}.`,
+          message: proxyValidation.error ?? "\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0439 URL \u043F\u0440\u043E\u043A\u0441\u0438.",
           checked_at: checkedAt,
           endpoint_hint: this.endpointHint,
-          proxy_used: false
+          proxy_used: false,
+          started: true,
+          response_received: false,
+          blocked_by_antibot: false,
+          timed_out: false,
+          runtime_available: false,
+          error_reason: proxyValidation.error ?? "\u041D\u0435\u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u044B\u0439 \u043F\u0440\u043E\u043A\u0441\u0438 URL."
         }
       };
     }
+    const timeoutMs = Math.min(5500, ctx.timeoutMs ?? 5500);
+    const limit = Math.max(1, Math.min(ctx.limit, 12));
+    const searchPath = `/search/?text=${encodeURIComponent(ctx.query.trim())}`;
+    let currentUrl = `https://www.ozon.ru/api/entrypoint-api.bx/page/json/v2?url=${encodeURIComponent(searchPath)}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let httpStatus = null;
+    let responseReceived = false;
+    let blockedByAntibot = false;
+    let timedOut = false;
+    let detail = "";
+    try {
+      const cookies = /* @__PURE__ */ new Map();
+      let resp = null;
+      let rawText = "";
+      let contentType = "";
+      for (let hop = 0; hop < 4; hop += 1) {
+        const cookieHeader = Array.from(cookies.entries()).map(([k, v]) => `${k}=${v}`).join("; ");
+        resp = await fetch(currentUrl, {
+          method: "GET",
+          signal: controller.signal,
+          redirect: "manual",
+          headers: {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            Accept: "application/json,text/html,*/*",
+            "Accept-Language": "ru-RU,ru;q=0.9",
+            Referer: "https://www.ozon.ru/",
+            ...cookieHeader ? { Cookie: cookieHeader } : {}
+          }
+        });
+        responseReceived = true;
+        httpStatus = resp.status;
+        contentType = resp.headers.get("content-type") ?? "";
+        const setCookies = typeof resp.headers.getSetCookie === "function" ? resp.headers.getSetCookie() : [];
+        for (const sc of setCookies) {
+          const pair = sc.split(";")[0];
+          const eq = pair.indexOf("=");
+          if (eq > 0) {
+            cookies.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
+          }
+        }
+        rawText = await resp.text();
+        const loc = resp.headers.get("location");
+        if (resp.status >= 300 && resp.status < 400 && loc) {
+          currentUrl = loc.startsWith("http") ? loc : `https://www.ozon.ru${loc.startsWith("/") ? "" : "/"}${loc}`;
+          continue;
+        }
+        break;
+      }
+      clearTimeout(timer);
+      const isOzonAntibotJson = /"incidentId"\s*:|"fab_chlg"|"fab_nmk_|complaint\/support/i.test(rawText.slice(0, 2e3));
+      blockedByAntibot = httpStatus === 403 || httpStatus === 429 || isOzonAntibotJson || detectAntibotHtml(rawText, resp?.url ?? currentUrl);
+      if (resp && resp.ok && contentType.includes("application/json") && !blockedByAntibot) {
+        const json = JSON.parse(rawText);
+        const offers = parseOzonWidgetOffers(json, limit);
+        const latencyMs = Date.now() - started;
+        return {
+          offers,
+          status: {
+            marketplace: "ozon",
+            label: this.label,
+            state: offers.length > 0 ? "ok" : "http_error",
+            offers_count: offers.length,
+            live_offers_count: offers.length,
+            latency_ms: latencyMs,
+            http_status: resp.status,
+            message: offers.length > 0 ? `\u041D\u0430\u043F\u0440\u044F\u043C\u0443\u044E \u043F\u043E\u043B\u0443\u0447\u0435\u043D\u043E ${offers.length} \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0445 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0439 \u0441 Ozon API.` : "Ozon API \u043E\u0442\u0432\u0435\u0442\u0438\u043B HTTP 200 JSON, \u043D\u043E \u0441\u0442\u0440\u0443\u043A\u0442\u0443\u0440\u0430 \u0432\u044B\u0434\u0430\u0447\u0438 \u0438\u0437\u043C\u0435\u043D\u0438\u043B\u0430\u0441\u044C \u0438\u043B\u0438 \u0442\u043E\u0432\u0430\u0440\u044B \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u044B.",
+            checked_at: checkedAt,
+            endpoint_hint: this.endpointHint,
+            proxy_used: false,
+            started: true,
+            response_received: true,
+            blocked_by_antibot: false,
+            timed_out: false,
+            runtime_available: true,
+            error_reason: offers.length > 0 ? void 0 : "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0438\u0437\u0432\u043B\u0435\u0447\u044C \u043A\u0430\u0440\u0442\u043E\u0447\u043A\u0438 \u0438\u0437 \u043E\u0442\u0432\u0435\u0442\u0430 Ozon JSON."
+          }
+        };
+      }
+      const incidentMatch = rawText.match(/"incidentId"\s*:\s*"([^"]{6,64})"/);
+      const incidentSuffix = incidentMatch ? ` (${incidentMatch[1]})` : "";
+      detail = blockedByAntibot ? `Ozon \u0432\u0435\u0440\u043D\u0443\u043B \u0430\u043D\u0442\u0438\u0431\u043E\u0442-\u0437\u0430\u0449\u0438\u0442\u0443 (HTTP ${httpStatus ?? 403}${incidentSuffix}). \u0418\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u0435\u0442\u0441\u044F \u0440\u0435\u0437\u0435\u0440\u0432\u043D\u044B\u0439 \u043C\u0435\u0442\u0430\u043F\u043E\u0438\u0441\u043A; \u0434\u043B\u044F \u043F\u0440\u044F\u043C\u043E\u0433\u043E \u0441\u0431\u043E\u0440\u0430 \u043D\u0443\u0436\u0435\u043D \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0439 Playwright Chromium / \u043F\u0440\u043E\u043A\u0441\u0438 \u0420\u0424.` : `Ozon \u0432\u0435\u0440\u043D\u0443\u043B HTTP ${httpStatus ?? "ERR"} (${contentType.split(";")[0] || "\u043D\u0435 JSON"}).`;
+    } catch (err) {
+      clearTimeout(timer);
+      timedOut = err instanceof Error && err.name === "AbortError";
+      detail = timedOut ? `\u0422\u0430\u0439\u043C\u0430\u0443\u0442 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u044F \u0441 ozon.ru (${timeoutMs} \u043C\u0441). \u0414\u043B\u044F \u043F\u0440\u044F\u043C\u043E\u0433\u043E \u0441\u0431\u043E\u0440\u0430 \u043D\u0443\u0436\u0435\u043D \u043F\u0440\u043E\u043A\u0441\u0438 \u0420\u0424 / Playwright Chromium.` : `\u041F\u0440\u044F\u043C\u043E\u0435 \u0441\u043E\u0435\u0434\u0438\u043D\u0435\u043D\u0438\u0435 \u0441 ozon.ru \u043F\u0440\u0435\u0440\u0432\u0430\u043D\u043E (${err instanceof Error ? err.message : "fetch failed"}). \u0414\u043B\u044F \u043F\u0440\u044F\u043C\u043E\u0433\u043E composer-api.bx \u043D\u0443\u0436\u0435\u043D Playwright Chromium.`;
+    }
+    return {
+      offers: [],
+      status: {
+        marketplace: "ozon",
+        label: this.label,
+        state: blockedByAntibot ? "antibot_blocked" : timedOut ? "timeout" : "runtime_unavailable",
+        offers_count: 0,
+        live_offers_count: 0,
+        latency_ms: Date.now() - started,
+        http_status: httpStatus,
+        message: detail,
+        checked_at: checkedAt,
+        endpoint_hint: this.endpointHint,
+        proxy_used: false,
+        started: true,
+        response_received: responseReceived,
+        blocked_by_antibot: blockedByAntibot,
+        timed_out: timedOut,
+        runtime_available: !blockedByAntibot && responseReceived,
+        error_reason: detail
+      }
+    };
   }
 };
 
@@ -1805,7 +2271,13 @@ var YandexMarketAdapter = class extends BaseAdapter {
             message: "\u042F\u043D\u0434\u0435\u043A\u0441 \u041C\u0430\u0440\u043A\u0435\u0442 \u043F\u043E\u043A\u0430\u0437\u0430\u043B SmartCaptcha (\xAB\u0412\u044B \u043D\u0435 \u0440\u043E\u0431\u043E\u0442?\xBB) \u0434\u043B\u044F \u043E\u0431\u043B\u0430\u0447\u043D\u043E\u0433\u043E IP. \u0418\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u0435\u0442\u0441\u044F \u043A\u044D\u0448 / \u043F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u043F\u043E\u0437\u0436\u0435 \u0438\u043B\u0438 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0438\u0442\u0435 YANDEX_MARKET_API_KEY / \u043F\u0440\u043E\u043A\u0441\u0438.",
             checked_at: checkedAt,
             endpoint_hint: this.endpointHint,
-            proxy_used: false
+            proxy_used: false,
+            started: true,
+            response_received: true,
+            blocked_by_antibot: true,
+            timed_out: false,
+            runtime_available: true,
+            error_reason: "\u042F\u043D\u0434\u0435\u043A\u0441 \u041C\u0430\u0440\u043A\u0435\u0442 \u0432\u0435\u0440\u043D\u0443\u043B SmartCaptcha (\xAB\u0412\u044B \u043D\u0435 \u0440\u043E\u0431\u043E\u0442?\xBB)."
           }
         };
       }
@@ -1823,7 +2295,13 @@ var YandexMarketAdapter = class extends BaseAdapter {
             message: `\u042F\u043D\u0434\u0435\u043A\u0441 \u041C\u0430\u0440\u043A\u0435\u0442 \u0432\u0435\u0440\u043D\u0443\u043B HTTP ${response.status}.`,
             checked_at: checkedAt,
             endpoint_hint: this.endpointHint,
-            proxy_used: false
+            proxy_used: false,
+            started: true,
+            response_received: true,
+            blocked_by_antibot: response.status === 403 || response.status === 429,
+            timed_out: false,
+            runtime_available: true,
+            error_reason: `HTTP ${response.status} \u043E\u0442 market.yandex.ru.`
           }
         };
       }
@@ -1904,13 +2382,20 @@ var YandexMarketAdapter = class extends BaseAdapter {
           message: offers.length > 0 ? `\u041D\u0430\u043F\u0440\u044F\u043C\u0443\u044E \u043F\u043E\u043B\u0443\u0447\u0435\u043D\u043E ${offers.length} \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0445 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0439 \u0441 \u0446\u0435\u043D\u0430\u043C\u0438 \u0438 \u0444\u043E\u0442\u043E (\u0431\u0435\u0437 \u043A\u0432\u043E\u0442\u044B \u0418\u0418).` : "\u0421\u0442\u0440\u0430\u043D\u0438\u0446\u0430 \u043E\u0442\u043A\u0440\u044B\u043B\u0430\u0441\u044C, \u043D\u043E \u0441\u0442\u0440\u0443\u043A\u0442\u0443\u0440\u0430 \u0432\u044B\u0434\u0430\u0447\u0438 \u0438\u0437\u043C\u0435\u043D\u0438\u043B\u0430\u0441\u044C \u2014 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u044F \u043D\u0435 \u0438\u0437\u0432\u043B\u0435\u0447\u0435\u043D\u044B.",
           checked_at: checkedAt,
           endpoint_hint: this.endpointHint,
-          proxy_used: false
+          proxy_used: false,
+          started: true,
+          response_received: true,
+          blocked_by_antibot: false,
+          timed_out: false,
+          runtime_available: true,
+          error_reason: offers.length > 0 ? void 0 : "\u0421\u0442\u0440\u0443\u043A\u0442\u0443\u0440\u0430 SSR \u0432\u044B\u0434\u0430\u0447\u0438 \u043D\u0435 \u0441\u043E\u0434\u0435\u0440\u0436\u0438\u0442 \u0442\u043E\u0432\u0430\u0440\u043E\u0432."
         }
       };
     } catch (err) {
       clearTimeout(timer);
       const latencyMs = Date.now() - started;
       const isTimeout = err instanceof Error && err.name === "AbortError";
+      const errMsg = isTimeout ? `\u0422\u0430\u0439\u043C\u0430\u0443\u0442 \u042F\u043D\u0434\u0435\u043A\u0441 \u041C\u0430\u0440\u043A\u0435\u0442\u0430 (${timeoutMs} \u043C\u0441).` : `\u0421\u0435\u0442\u0435\u0432\u0430\u044F \u043E\u0448\u0438\u0431\u043A\u0430 \u042F\u043D\u0434\u0435\u043A\u0441 \u041C\u0430\u0440\u043A\u0435\u0442\u0430: ${err instanceof Error ? err.message : "fetch failed"}.`;
       return {
         offers: [],
         status: {
@@ -1921,13 +2406,265 @@ var YandexMarketAdapter = class extends BaseAdapter {
           live_offers_count: 0,
           latency_ms: latencyMs,
           http_status: null,
-          message: isTimeout ? `\u0422\u0430\u0439\u043C\u0430\u0443\u0442 \u042F\u043D\u0434\u0435\u043A\u0441 \u041C\u0430\u0440\u043A\u0435\u0442\u0430 (${timeoutMs} \u043C\u0441).` : `\u0421\u0435\u0442\u0435\u0432\u0430\u044F \u043E\u0448\u0438\u0431\u043A\u0430 \u042F\u043D\u0434\u0435\u043A\u0441 \u041C\u0430\u0440\u043A\u0435\u0442\u0430: ${err instanceof Error ? err.message : "fetch failed"}.`,
+          message: errMsg,
           checked_at: checkedAt,
           endpoint_hint: this.endpointHint,
-          proxy_used: false
+          proxy_used: false,
+          started: true,
+          response_received: false,
+          blocked_by_antibot: false,
+          timed_out: isTimeout,
+          runtime_available: true,
+          error_reason: errMsg
         }
       };
     }
+  }
+};
+
+// server/adapters/retailers.ts
+function parseJsonLdProducts(html, cfg, limit) {
+  const offers = [];
+  const scriptRegex = /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let match;
+  const walk = (node) => {
+    if (offers.length >= limit || !node || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const el of node) walk(el);
+      return;
+    }
+    const obj = node;
+    const type = String(obj["@type"] ?? "").toLowerCase();
+    if (type === "product") {
+      const name = typeof obj.name === "string" ? obj.name.trim() : "";
+      const offerNode = Array.isArray(obj.offers) ? obj.offers[0] : obj.offers;
+      const rawPrice = Number(offerNode?.price ?? offerNode?.lowPrice ?? 0);
+      const price = Number.isFinite(rawPrice) && rawPrice > 0 ? Math.round(rawPrice) : 0;
+      const rawUrl = String(offerNode?.url ?? obj.url ?? "").trim();
+      if (!name || price <= 0 || !rawUrl) return;
+      const absUrl = rawUrl.startsWith("http") ? rawUrl : `https://www.${cfg.domain}${rawUrl.startsWith("/") ? "" : "/"}${rawUrl}`;
+      const aggRating = obj.aggregateRating;
+      const ratingVal = Number(aggRating?.ratingValue ?? 0);
+      const revCount = Number(aggRating?.reviewCount ?? aggRating?.ratingCount ?? 0);
+      const rawImg = Array.isArray(obj.image) ? String(obj.image[0] ?? "") : typeof obj.image === "string" ? obj.image : "";
+      const imgUrl = rawImg.startsWith("https://") ? toProxyImageUrl(rawImg) : null;
+      const sku = String(obj.sku ?? obj.productID ?? "").trim() || `${cfg.marketplace}-${offers.length + 1}`;
+      offers.push({
+        marketplace: cfg.marketplace,
+        platform_name: cfg.label,
+        brand_color: cfg.brandColor,
+        sku,
+        title: name,
+        brand: typeof obj.brand === "string" ? obj.brand : String(obj.brand?.name ?? ""),
+        price,
+        old_price: null,
+        price_display: `${price.toLocaleString("ru-RU")} \u20BD`,
+        currency: "RUB",
+        rating: Number.isFinite(ratingVal) ? Number(Math.max(0, Math.min(5, ratingVal)).toFixed(1)) : 0,
+        reviews_count: Number.isFinite(revCount) && revCount > 0 ? Math.trunc(revCount) : 0,
+        delivery_hours: 48,
+        delivery_text: `\u0423\u0442\u043E\u0447\u043D\u044F\u0435\u0442\u0441\u044F \u0432 ${cfg.label}`,
+        url: sanitizeExternalMarketplaceUrl(absUrl, cfg.allowedHosts),
+        image_url: imgUrl,
+        image_big_url: imgUrl,
+        in_stock: true,
+        seller: cfg.label,
+        source_note: `\u041F\u0440\u044F\u043C\u043E\u0439 \u043F\u0430\u0440\u0441\u0438\u043D\u0433 JSON-LD (${cfg.domain})`
+      });
+      return;
+    }
+    if (Array.isArray(obj.itemListElement)) {
+      for (const el of obj.itemListElement) {
+        const item = el?.item ?? el;
+        walk(item);
+      }
+    }
+    if (obj["@graph"]) walk(obj["@graph"]);
+  };
+  while ((match = scriptRegex.exec(html)) !== null && offers.length < limit) {
+    try {
+      const parsed = JSON.parse(match[1].trim());
+      walk(parsed);
+    } catch {
+    }
+  }
+  return offers;
+}
+var GenericRetailerAdapter = class extends BaseAdapter {
+  constructor(cfg) {
+    super();
+    this.cfg = cfg;
+    this.marketplace = cfg.marketplace;
+    this.label = cfg.label;
+    this.endpointHint = cfg.endpointHint;
+  }
+  async search(ctx) {
+    const started = Date.now();
+    const checkedAt = (/* @__PURE__ */ new Date()).toISOString();
+    const timeoutMs = Math.min(4500, ctx.timeoutMs ?? 4500);
+    const limit = Math.max(1, Math.min(ctx.limit, 10));
+    const url = this.cfg.buildSearchUrl(ctx.query.trim());
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, {
+        method: "GET",
+        signal: controller.signal,
+        redirect: "follow",
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          "Accept-Language": "ru-RU,ru;q=0.9",
+          Referer: `https://www.${this.cfg.domain}/`
+        }
+      });
+      clearTimeout(timer);
+      const latencyMs = Date.now() - started;
+      const html = await res.text();
+      const isAntibot = res.status === 401 || res.status === 403 || res.status === 429 || detectAntibotHtml(html, res.url);
+      if (isAntibot) {
+        const reason = res.status === 429 ? `${this.label} \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0438\u043B \u0447\u0430\u0441\u0442\u043E\u0442\u0443 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 (HTTP 429).` : res.status === 401 || res.status === 403 ? `${this.label} \u0437\u0430\u0431\u043B\u043E\u043A\u0438\u0440\u043E\u0432\u0430\u043B \u043F\u0440\u044F\u043C\u043E\u0439 \u0437\u0430\u043F\u0440\u043E\u0441 (HTTP ${res.status}, \u0430\u043D\u0442\u0438\u0431\u043E\u0442).` : `${this.label} \u0432\u0435\u0440\u043D\u0443\u043B \u0430\u043D\u0442\u0438\u0431\u043E\u0442/\u043A\u0430\u043F\u0447\u0443 \u0432\u043C\u0435\u0441\u0442\u043E \u043A\u0430\u0442\u0430\u043B\u043E\u0433\u0430.`;
+        return {
+          offers: [],
+          status: {
+            marketplace: this.marketplace,
+            label: this.label,
+            state: "antibot_blocked",
+            offers_count: 0,
+            live_offers_count: 0,
+            latency_ms: latencyMs,
+            http_status: res.status,
+            message: `${reason} \u041F\u043E\u0438\u0441\u043A \u0434\u043E\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F \u0447\u0435\u0440\u0435\u0437 \u0440\u0435\u0437\u0435\u0440\u0432\u043D\u044B\u0439 \u043C\u0435\u0442\u0430\u043F\u043E\u0438\u0441\u043A.`,
+            checked_at: checkedAt,
+            endpoint_hint: this.endpointHint,
+            proxy_used: false,
+            started: true,
+            response_received: true,
+            blocked_by_antibot: true,
+            timed_out: false,
+            runtime_available: true,
+            error_reason: reason
+          }
+        };
+      }
+      if (!res.ok) {
+        const reason = `${this.label} \u0432\u0435\u0440\u043D\u0443\u043B HTTP ${res.status}.`;
+        return {
+          offers: [],
+          status: {
+            marketplace: this.marketplace,
+            label: this.label,
+            state: "http_error",
+            offers_count: 0,
+            live_offers_count: 0,
+            latency_ms: latencyMs,
+            http_status: res.status,
+            message: reason,
+            checked_at: checkedAt,
+            endpoint_hint: this.endpointHint,
+            proxy_used: false,
+            started: true,
+            response_received: true,
+            blocked_by_antibot: false,
+            timed_out: false,
+            runtime_available: true,
+            error_reason: reason
+          }
+        };
+      }
+      const offers = parseJsonLdProducts(html, this.cfg, limit);
+      const isSpaShell = offers.length === 0 && /data-beasties-container|platformversion['"]?\s*:\s*['"]spa['"]|__next_data__|<app-root|id=["']__nuxt["']/i.test(
+        html.slice(0, 12e3)
+      );
+      return {
+        offers,
+        status: {
+          marketplace: this.marketplace,
+          label: this.label,
+          state: offers.length > 0 ? "ok" : isSpaShell ? "runtime_unavailable" : "http_error",
+          offers_count: offers.length,
+          live_offers_count: offers.length,
+          latency_ms: latencyMs,
+          http_status: res.status,
+          message: offers.length > 0 ? `\u041D\u0430\u043F\u0440\u044F\u043C\u0443\u044E \u043F\u043E\u043B\u0443\u0447\u0435\u043D\u043E ${offers.length} \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0445 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0439 \u0441 ${this.label}.` : isSpaShell ? `${this.label} \u043E\u0442\u0434\u0430\u0451\u0442 SPA-\u0441\u0442\u0440\u0430\u043D\u0438\u0446\u0443 \u0431\u0435\u0437 SSR-\u0442\u043E\u0432\u0430\u0440\u043E\u0432; \u0434\u043B\u044F \u043F\u0440\u044F\u043C\u043E\u0433\u043E \u043F\u0430\u0440\u0441\u0438\u043D\u0433\u0430 \u043D\u0443\u0436\u0435\u043D Playwright Chromium.` : `\u0421\u0442\u0440\u0430\u043D\u0438\u0446\u0430 ${this.label} \u043E\u0442\u043A\u0440\u044B\u043B\u0430\u0441\u044C (HTTP ${res.status}), \u043D\u043E \u0440\u0430\u0437\u043C\u0435\u0442\u043A\u0430 JSON-LD \u043D\u0435 \u0441\u043E\u0434\u0435\u0440\u0436\u0438\u0442 \u0442\u043E\u0432\u0430\u0440\u043E\u0432.`,
+          checked_at: checkedAt,
+          endpoint_hint: this.endpointHint,
+          proxy_used: false,
+          started: true,
+          response_received: true,
+          blocked_by_antibot: false,
+          timed_out: false,
+          runtime_available: !isSpaShell,
+          error_reason: offers.length > 0 ? void 0 : isSpaShell ? "SPA \u0431\u0435\u0437 SSR-\u043A\u0430\u0440\u0442\u043E\u0447\u0435\u043A (\u043D\u0443\u0436\u0435\u043D JS-\u0440\u0435\u043D\u0434\u0435\u0440 / Playwright)." : "\u041D\u0435\u0442 \u0441\u0442\u0440\u0443\u043A\u0442\u0443\u0440\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0445 \u043A\u0430\u0440\u0442\u043E\u0447\u0435\u043A \u0432 HTML-\u043E\u0442\u0432\u0435\u0442\u0435."
+        }
+      };
+    } catch (err) {
+      clearTimeout(timer);
+      const latencyMs = Date.now() - started;
+      const isTimeout = err instanceof Error && err.name === "AbortError";
+      const errMsg = isTimeout ? `\u0422\u0430\u0439\u043C\u0430\u0443\u0442 ${this.label} (${timeoutMs} \u043C\u0441).` : `\u0421\u0435\u0442\u0435\u0432\u0430\u044F \u043E\u0448\u0438\u0431\u043A\u0430 ${this.label}: ${err instanceof Error ? err.message : "fetch failed"}.`;
+      return {
+        offers: [],
+        status: {
+          marketplace: this.marketplace,
+          label: this.label,
+          state: isTimeout ? "timeout" : "error",
+          offers_count: 0,
+          live_offers_count: 0,
+          latency_ms: latencyMs,
+          http_status: null,
+          message: errMsg,
+          checked_at: checkedAt,
+          endpoint_hint: this.endpointHint,
+          proxy_used: false,
+          started: true,
+          response_received: false,
+          blocked_by_antibot: false,
+          timed_out: isTimeout,
+          runtime_available: true,
+          error_reason: errMsg
+        }
+      };
+    }
+  }
+};
+var DnsAdapter = class extends GenericRetailerAdapter {
+  constructor() {
+    super({
+      marketplace: "dns",
+      label: "DNS",
+      domain: "dns-shop.ru",
+      allowedHosts: ["www.dns-shop.ru", "dns-shop.ru"],
+      brandColor: "#F97316",
+      buildSearchUrl: (q) => `https://www.dns-shop.ru/search/?q=${encodeURIComponent(q)}`,
+      endpointHint: "dns-shop.ru/search/?q= (HTML / JSON-LD)"
+    });
+  }
+};
+var MvideoAdapter = class extends GenericRetailerAdapter {
+  constructor() {
+    super({
+      marketplace: "mvideo",
+      label: "\u041C.\u0412\u0438\u0434\u0435\u043E",
+      domain: "mvideo.ru",
+      allowedHosts: ["www.mvideo.ru", "mvideo.ru"],
+      brandColor: "#DC2626",
+      buildSearchUrl: (q) => `https://www.mvideo.ru/product-list-page?q=${encodeURIComponent(q)}`,
+      endpointHint: "mvideo.ru/product-list-page?q= (HTML / JSON-LD)"
+    });
+  }
+};
+var CitilinkAdapter = class extends GenericRetailerAdapter {
+  constructor() {
+    super({
+      marketplace: "citilink",
+      label: "\u0421\u0438\u0442\u0438\u043B\u0438\u043D\u043A",
+      domain: "citilink.ru",
+      allowedHosts: ["www.citilink.ru", "citilink.ru"],
+      brandColor: "#F97316",
+      buildSearchUrl: (q) => `https://www.citilink.ru/search/?text=${encodeURIComponent(q)}`,
+      endpointHint: "citilink.ru/search/?text= (HTML / JSON-LD)"
+    });
   }
 };
 
@@ -1973,7 +2710,13 @@ async function searchOtzovikReviews(query, limit = 5, timeoutMs = 5500) {
           message: "\u041E\u0442\u0437\u043E\u0432\u0438\u043A \u0432\u0440\u0435\u043C\u0435\u043D\u043D\u043E \u0437\u0430\u043F\u0440\u043E\u0441\u0438\u043B \u043A\u0430\u043F\u0447\u0443. \u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0443 \u043F\u043E\u0437\u0436\u0435.",
           checked_at: checkedAt,
           endpoint_hint: "otzovik.com/?search_text=",
-          proxy_used: false
+          proxy_used: false,
+          started: true,
+          response_received: true,
+          blocked_by_antibot: true,
+          timed_out: false,
+          runtime_available: true,
+          error_reason: "\u041A\u0430\u043F\u0447\u0430 \u043D\u0430 otzovik.com."
         }
       };
     }
@@ -1983,7 +2726,7 @@ async function searchOtzovikReviews(query, limit = 5, timeoutMs = 5500) {
         status: {
           marketplace: "otzovik",
           label: "\u041E\u0442\u0437\u043E\u0432\u0438\u043A (otzovik.com)",
-          state: "http_error",
+          state: response.status === 403 || response.status === 429 ? "antibot_blocked" : "http_error",
           offers_count: 0,
           live_offers_count: 0,
           latency_ms: latencyMs,
@@ -1991,7 +2734,13 @@ async function searchOtzovikReviews(query, limit = 5, timeoutMs = 5500) {
           message: `\u041E\u0442\u0437\u043E\u0432\u0438\u043A \u0432\u0435\u0440\u043D\u0443\u043B HTTP ${response.status}.`,
           checked_at: checkedAt,
           endpoint_hint: "otzovik.com/?search_text=",
-          proxy_used: false
+          proxy_used: false,
+          started: true,
+          response_received: true,
+          blocked_by_antibot: response.status === 403 || response.status === 429,
+          timed_out: false,
+          runtime_available: true,
+          error_reason: `HTTP ${response.status} \u043E\u0442 otzovik.com.`
         }
       };
     }
@@ -2067,13 +2816,20 @@ async function searchOtzovikReviews(query, limit = 5, timeoutMs = 5500) {
         message: insights.length > 0 ? `\u0417\u0430\u0433\u0440\u0443\u0436\u0435\u043D\u043E ${insights.length} \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0445 \u0441\u0442\u0440\u0430\u043D\u0438\u0446 \u043E\u0442\u0437\u044B\u0432\u043E\u0432 \u0441 otzovik.com (\u0431\u0435\u0437 \u043A\u0432\u043E\u0442\u044B \u0418\u0418).` : "\u0421\u0442\u0440\u0430\u043D\u0438\u0446\u0430 \u041E\u0442\u0437\u043E\u0432\u0438\u043A\u0430 \u043E\u0442\u043A\u0440\u044B\u043B\u0430\u0441\u044C, \u043D\u043E \u0441\u043E\u0432\u043F\u0430\u0434\u0435\u043D\u0438\u0439 \u043F\u043E \u0437\u0430\u043F\u0440\u043E\u0441\u0443 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u043E.",
         checked_at: checkedAt,
         endpoint_hint: "otzovik.com/?search_text=",
-        proxy_used: false
+        proxy_used: false,
+        started: true,
+        response_received: true,
+        blocked_by_antibot: false,
+        timed_out: false,
+        runtime_available: true,
+        error_reason: insights.length > 0 ? void 0 : "\u0421\u043E\u0432\u043F\u0430\u0434\u0435\u043D\u0438\u044F \u043F\u043E \u0437\u0430\u043F\u0440\u043E\u0441\u0443 \u043D\u0430 otzovik.com \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u044B."
       }
     };
   } catch (err) {
     clearTimeout(timer);
     const latencyMs = Date.now() - started;
     const isTimeout = err instanceof Error && err.name === "AbortError";
+    const errMsg = isTimeout ? `\u0422\u0430\u0439\u043C\u0430\u0443\u0442 \u041E\u0442\u0437\u043E\u0432\u0438\u043A\u0430 (${timeoutMs} \u043C\u0441).` : `\u041E\u0448\u0438\u0431\u043A\u0430 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F \u043A \u041E\u0442\u0437\u043E\u0432\u0438\u043A\u0443: ${err instanceof Error ? err.message : "fetch failed"}.`;
     return {
       insights: [],
       status: {
@@ -2084,10 +2840,16 @@ async function searchOtzovikReviews(query, limit = 5, timeoutMs = 5500) {
         live_offers_count: 0,
         latency_ms: latencyMs,
         http_status: null,
-        message: isTimeout ? `\u0422\u0430\u0439\u043C\u0430\u0443\u0442 \u041E\u0442\u0437\u043E\u0432\u0438\u043A\u0430 (${timeoutMs} \u043C\u0441).` : `\u041E\u0448\u0438\u0431\u043A\u0430 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F \u043A \u041E\u0442\u0437\u043E\u0432\u0438\u043A\u0443: ${err instanceof Error ? err.message : "fetch failed"}.`,
+        message: errMsg,
         checked_at: checkedAt,
         endpoint_hint: "otzovik.com/?search_text=",
-        proxy_used: false
+        proxy_used: false,
+        started: true,
+        response_received: false,
+        blocked_by_antibot: false,
+        timed_out: isTimeout,
+        runtime_available: true,
+        error_reason: errMsg
       }
     };
   }
@@ -2120,11 +2882,15 @@ function buildDeterministicVerdict(params) {
       takeaways.push(`\u0420\u0430\u0437\u0431\u0440\u043E\u0441 \u0446\u0435\u043D \u0432 \u0432\u044B\u0434\u0430\u0447\u0435: ${diff.toLocaleString("ru-RU")} \u20BD`);
     }
   }
+  const distinctStores = new Set(params.offers.map((o) => o.platform_name ?? o.marketplace));
+  if (distinctStores.size > 1) {
+    takeaways.unshift(`\u041E\u0445\u0432\u0430\u0447\u0435\u043D\u043E \u043F\u043B\u043E\u0449\u0430\u0434\u043E\u043A: ${distinctStores.size} (${Array.from(distinctStores).slice(0, 5).join(", ")})`);
+  }
   if (params.reviewInsights.length > 0) {
     takeaways.push(`\u041D\u0430\u0439\u0434\u0435\u043D\u043E ${params.reviewInsights.length} \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0445 \u0441\u0442\u0440\u0430\u043D\u0438\u0446 \u043E\u0442\u0437\u044B\u0432\u043E\u0432 \u043D\u0430 \u041E\u0442\u0437\u043E\u0432\u0438\u043A\u0435`);
   }
   return {
-    headline: cheapest ? `\u041D\u0430\u0439\u0434\u0435\u043D\u043E ${params.offers.length} \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0445 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0439 \u043F\u043E \xAB${params.query}\xBB: \u043C\u0438\u043D\u0438\u043C\u0443\u043C \u043E\u0442 ${cheapest.price.toLocaleString("ru-RU")} \u20BD.` : params.reviewInsights.length > 0 ? `\u041D\u0430\u0439\u0434\u0435\u043D\u043E ${params.reviewInsights.length} \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0445 \u0441\u0442\u0440\u0430\u043D\u0438\u0446 \u043E\u0442\u0437\u044B\u0432\u043E\u0432 \u043F\u043E \xAB${params.query}\xBB \u043D\u0430 \u041E\u0442\u0437\u043E\u0432\u0438\u043A\u0435.` : `\u041F\u043E \u0437\u0430\u043F\u0440\u043E\u0441\u0443 \xAB${params.query}\xBB \u043F\u0440\u044F\u043C\u044B\u0435 \u0438\u0441\u0442\u043E\u0447\u043D\u0438\u043A\u0438 \u043D\u0435 \u0432\u0435\u0440\u043D\u0443\u043B\u0438 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0439.`,
+    headline: cheapest ? `\u041D\u0430\u0439\u0434\u0435\u043D\u043E ${params.offers.length} \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0445 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0439 (${distinctStores.size} \u043F\u043B\u043E\u0449.) \u043F\u043E \xAB${params.query}\xBB: \u043C\u0438\u043D\u0438\u043C\u0443\u043C \u043E\u0442 ${cheapest.price.toLocaleString("ru-RU")} \u20BD.` : params.reviewInsights.length > 0 ? `\u041D\u0430\u0439\u0434\u0435\u043D\u043E ${params.reviewInsights.length} \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0445 \u0441\u0442\u0440\u0430\u043D\u0438\u0446 \u043E\u0442\u0437\u044B\u0432\u043E\u0432 \u043F\u043E \xAB${params.query}\xBB \u043D\u0430 \u041E\u0442\u0437\u043E\u0432\u0438\u043A\u0435.` : `\u041F\u043E \u0437\u0430\u043F\u0440\u043E\u0441\u0443 \xAB${params.query}\xBB \u043F\u0440\u044F\u043C\u044B\u0435 \u0438\u0441\u0442\u043E\u0447\u043D\u0438\u043A\u0438 \u043D\u0435 \u0432\u0435\u0440\u043D\u0443\u043B\u0438 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0439.`,
     best_overall: cheapest ? `\u041B\u0443\u0447\u0448\u0435\u0435 \u043F\u0440\u044F\u043C\u043E\u0435 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0435 \u043F\u043E \u0446\u0435\u043D\u0435: ${cheapest.title} \u2014 ${cheapest.price.toLocaleString("ru-RU")} \u20BD (${cheapest.platform_name ?? cheapest.marketplace}).` : "\u041F\u0435\u0440\u0435\u0439\u0434\u0438\u0442\u0435 \u043F\u043E \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u043C \u0441\u0441\u044B\u043B\u043A\u0430\u043C \u043D\u0430 \u041E\u0442\u0437\u043E\u0432\u0438\u043A \u043D\u0438\u0436\u0435, \u0447\u0442\u043E\u0431\u044B \u0438\u0437\u0443\u0447\u0438\u0442\u044C \u043E\u043F\u044B\u0442 \u043F\u043E\u043A\u0443\u043F\u0430\u0442\u0435\u043B\u0435\u0439 \u043F\u0435\u0440\u0435\u0434 \u043F\u043E\u043A\u0443\u043F\u043A\u043E\u0439.",
     cheapest_note: cheapest ? `\u0421\u0430\u043C\u0430\u044F \u043D\u0438\u0437\u043A\u0430\u044F \u0446\u0435\u043D\u0430: ${cheapest.price.toLocaleString("ru-RU")} \u20BD${params.note ? ` \xB7 ${params.note}` : ""}` : "\u0426\u0435\u043D\u044B \u043E\u0442 \u043F\u0440\u044F\u043C\u044B\u0445 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u043E\u0432 \u0432\u0440\u0435\u043C\u0435\u043D\u043D\u043E \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u044B \u0430\u043D\u0442\u0438\u0431\u043E\u0442\u043E\u043C.",
     quality_note: bestRated ? `\u0421\u0430\u043C\u044B\u0439 \u0432\u044B\u0441\u043E\u043A\u0438\u0439 \u0440\u0435\u0439\u0442\u0438\u043D\u0433: ${bestRated.rating.toFixed(1)} (${bestRated.reviews_count} \u043E\u0442\u0437.) \u2014 ${bestRated.title.slice(0, 60)}.` : params.reviewInsights.length > 0 ? `\u0412\u043D\u0435\u0448\u043D\u044F\u044F \u0440\u0435\u043F\u0443\u0442\u0430\u0446\u0438\u044F \u0441\u043E\u0431\u0440\u0430\u043D\u0430 \u0441 otzovik.com (${params.reviewInsights[0].rating_text}).` : "\u041E\u0446\u0435\u043D\u043A\u0438 \u043F\u043E\u044F\u0432\u044F\u0442\u0441\u044F \u043F\u043E\u0441\u043B\u0435 \u0437\u0430\u0433\u0440\u0443\u0437\u043A\u0438 \u043A\u0430\u0440\u0442\u043E\u0447\u0435\u043A \u0438\u043B\u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u043D\u043E\u0439 \u043F\u043E\u043F\u044B\u0442\u043A\u0438.",
@@ -2150,6 +2916,10 @@ function mapDomainToMarketplaceId(domain, fallbackName) {
   if (d.includes("wildberries")) return "wildberries";
   if (d.includes("ozon")) return "ozon";
   if (d.includes("yandex") && d.includes("market")) return "yandex_market";
+  if (d.includes("dns-shop")) return "dns";
+  if (d.includes("mvideo")) return "mvideo";
+  if (d.includes("citilink")) return "citilink";
+  if (d.includes("avito")) return "avito";
   return fallbackName.toLowerCase().replace(/[^a-z0-9а-яё]+/gi, "_").replace(/^_|_$/g, "").slice(0, 32) || "custom";
 }
 function safeHttpUrl(raw) {
@@ -2211,36 +2981,70 @@ function extractCitations(interaction) {
 async function runGroundedMetaSearch(params) {
   const started = Date.now();
   const checkedAt = (/* @__PURE__ */ new Date()).toISOString();
+  if (!process.env.GEMINI_API_KEY) {
+    return {
+      offers: [],
+      verdict: null,
+      reviewInsights: [],
+      groundedSources: [],
+      coverageByMarketplace: {},
+      status: {
+        marketplace: "gemini_search",
+        label: "\u0416\u0438\u0432\u043E\u0439 \u043C\u0435\u0442\u0430\u043F\u043E\u0438\u0441\u043A (Google Search)",
+        state: "not_configured",
+        offers_count: 0,
+        live_offers_count: 0,
+        latency_ms: 0,
+        http_status: null,
+        message: "GEMINI_API_KEY \u043D\u0435 \u0437\u0430\u0434\u0430\u043D \u2014 \u043C\u0443\u043B\u044C\u0442\u0438\u043F\u043B\u043E\u0449\u0430\u0434\u043E\u0447\u043D\u044B\u0439 \u043C\u0435\u0442\u0430\u043F\u043E\u0438\u0441\u043A \u043E\u0442\u043A\u043B\u044E\u0447\u0451\u043D.",
+        checked_at: checkedAt,
+        endpoint_hint: "google_search grounding (server-side)",
+        proxy_used: false,
+        started: false,
+        response_received: false,
+        blocked_by_antibot: false,
+        timed_out: false,
+        runtime_available: false,
+        error_reason: "\u041D\u0435 \u0437\u0430\u0434\u0430\u043D GEMINI_API_KEY \u0432 \u043E\u043A\u0440\u0443\u0436\u0435\u043D\u0438\u0438 \u0441\u0435\u0440\u0432\u0435\u0440\u0430."
+      }
+    };
+  }
   const ai = getAiClient();
   const marketSources = params.sources.filter((s) => s.source_type !== "reviews");
   const reviewSources = params.sources.filter((s) => s.source_type === "reviews");
   const sourceListText = marketSources.map((s) => `- ${s.name} (${s.domain})`).join("\n");
   const reviewListText = reviewSources.map((s) => `- ${s.name} (${s.domain})`).join("\n");
-  const systemInstruction = `\u0422\u044B \u2014 \u0430\u043D\u0430\u043B\u0438\u0442\u0438\u0447\u0435\u0441\u043A\u0438\u0439 \u0434\u0432\u0438\u0436\u043E\u043A \u043F\u043B\u0430\u0442\u0444\u043E\u0440\u043C\u044B Verdikt, \u043A\u043E\u0442\u043E\u0440\u044B\u0439 \u0438\u0449\u0435\u0442 \u0422\u041E\u041B\u042C\u041A\u041E \u0420\u0415\u0410\u041B\u042C\u041D\u042B\u0415 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u044F, \u0446\u0435\u043D\u044B, \u0440\u0435\u0439\u0442\u0438\u043D\u0433\u0438 \u0438 \u043E\u0442\u0437\u044B\u0432\u044B \u0447\u0435\u0440\u0435\u0437 Google Search.
+  const maxOffers = Math.min(16, Math.max(8, params.limit));
+  const systemInstruction = `\u0422\u044B \u2014 \u0430\u043D\u0430\u043B\u0438\u0442\u0438\u0447\u0435\u0441\u043A\u0438\u0439 \u0434\u0432\u0438\u0436\u043E\u043A \u043C\u0443\u043B\u044C\u0442\u0438\u043F\u043B\u043E\u0449\u0430\u0434\u043E\u0447\u043D\u043E\u0433\u043E \u0430\u0433\u0440\u0435\u0433\u0430\u0442\u043E\u0440\u0430 Verdikt, \u043A\u043E\u0442\u043E\u0440\u044B\u0439 \u0438\u0449\u0435\u0442 \u0422\u041E\u041B\u042C\u041A\u041E \u0420\u0415\u0410\u041B\u042C\u041D\u042B\u0415 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u044F, \u0446\u0435\u043D\u044B, \u0440\u0435\u0439\u0442\u0438\u043D\u0433\u0438 \u0438 \u043E\u0442\u0437\u044B\u0432\u044B \u0447\u0435\u0440\u0435\u0437 Google Search.
 \u0421\u0422\u0420\u041E\u0413\u0418\u0415 \u041F\u0420\u0410\u0412\u0418\u041B\u0410:
 1. \u041D\u0438\u043A\u043E\u0433\u0434\u0430 \u043D\u0435 \u0432\u044B\u0434\u0443\u043C\u044B\u0432\u0430\u0439 \u043D\u0435\u0441\u0443\u0449\u0435\u0441\u0442\u0432\u0443\u044E\u0449\u0438\u0435 \u0446\u0435\u043D\u044B, \u0430\u0440\u0442\u0438\u043A\u0443\u043B\u044B, \u0441\u0441\u044B\u043B\u043A\u0438 \u0438\u043B\u0438 \u043E\u0446\u0435\u043D\u043A\u0438. \u0415\u0441\u043B\u0438 \u0442\u043E\u0447\u043D\u0430\u044F \u0446\u0435\u043D\u0430 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u0430, \u0441\u0442\u0430\u0432\u044C price: 0 \u0438 \u0447\u0435\u0441\u0442\u043D\u043E \u0443\u043A\u0430\u0437\u044B\u0432\u0430\u0439 \u044D\u0442\u043E \u0432 price_display.
-2. \u0412\u0441\u0435 \u0441\u0441\u044B\u043B\u043A\u0438 (url, reviews_url) \u0434\u043E\u043B\u0436\u043D\u044B \u0431\u044B\u0442\u044C \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u043C\u0438 \u0441\u0442\u0440\u0430\u043D\u0438\u0446\u0430\u043C\u0438, \u043D\u0430\u0439\u0434\u0435\u043D\u043D\u044B\u043C\u0438 \u0432 \u043F\u043E\u0438\u0441\u043A\u0435.
-3. \u041E\u0431\u044F\u0437\u0430\u0442\u0435\u043B\u044C\u043D\u043E \u0438\u0449\u0438 \u043D\u0435\u0437\u0430\u0432\u0438\u0441\u0438\u043C\u044B\u0435 \u043E\u0442\u0437\u044B\u0432\u044B \u043D\u0430 \u0441\u0430\u0439\u0442\u0430\u0445-\u043E\u0442\u0437\u043E\u0432\u0438\u043A\u0430\u0445 (otzovik.com, irecommend.ru, \u042F\u043D\u0434\u0435\u043A\u0441 \u041A\u0430\u0440\u0442\u044B, 2GIS \u0438 \u0443\u043A\u0430\u0437\u0430\u043D\u043D\u044B\u0445 \u043D\u0438\u0436\u0435).
-4. \u041E\u0446\u0435\u043D\u0438\u0432\u0430\u0439 \u043F\u0440\u0438\u0437\u043D\u0430\u043A\u0438 \u043D\u0430\u043A\u0440\u0443\u0442\u043A\u0438/\u0444\u0435\u0439\u043A\u043E\u0432\u044B\u0445 \u043E\u0442\u0437\u044B\u0432\u043E\u0432 (\u043F\u043E\u0434\u043E\u0437\u0440\u0438\u0442\u0435\u043B\u044C\u043D\u0430\u044F \u043E\u0434\u043D\u043E\u0440\u043E\u0434\u043D\u043E\u0441\u0442\u044C 5\u2605, \u0440\u0430\u0441\u0445\u043E\u0436\u0434\u0435\u043D\u0438\u0435 \u043C\u0435\u0436\u0434\u0443 \u0440\u0435\u0439\u0442\u0438\u043D\u0433\u043E\u043C \u043D\u0430 \u043F\u043B\u043E\u0449\u0430\u0434\u043A\u0435 \u0438 \u043D\u0430 \u043D\u0435\u0437\u0430\u0432\u0438\u0441\u0438\u043C\u043E\u043C \u043E\u0442\u0437\u043E\u0432\u0438\u043A\u0435, \u043E\u0431\u0449\u0438\u0435 \u0448\u0430\u0431\u043B\u043E\u043D\u043D\u044B\u0435 \u0444\u0440\u0430\u0437\u044B \u0431\u0435\u0437 \u0434\u0435\u0442\u0430\u043B\u0435\u0439 \u044D\u043A\u0441\u043F\u043B\u0443\u0430\u0442\u0430\u0446\u0438\u0438, \u0432\u0441\u043F\u043B\u0435\u0441\u043A \u0441\u0432\u0435\u0436\u0438\u0445 \u043E\u0442\u0437\u044B\u0432\u043E\u0432).
-5. \u0412\u0435\u0440\u043D\u0438 \u0421\u0422\u0420\u041E\u0413\u041E \u043E\u0434\u0438\u043D JSON-\u043E\u0431\u044A\u0435\u043A\u0442 (\u0431\u0435\u0437 \u043B\u0438\u0448\u043D\u0435\u0433\u043E \u0442\u0435\u043A\u0441\u0442\u0430 \u0432\u043D\u0435 JSON) \u0432 \u0443\u043A\u0430\u0437\u0430\u043D\u043D\u043E\u043C \u0444\u043E\u0440\u043C\u0430\u0442\u0435.`;
+2. \u041F\u043E\u043B\u0435 url \u041E\u0411\u042F\u0417\u0410\u0422\u0415\u041B\u042C\u041D\u041E \u0434\u043E\u043B\u0436\u043D\u043E \u0431\u044B\u0442\u044C \u0440\u0435\u0430\u043B\u044C\u043D\u043E\u0439 \u043F\u0440\u044F\u043C\u043E\u0439 \u0441\u0441\u044B\u043B\u043A\u043E\u0439 \u043D\u0430 \u043D\u0430\u0439\u0434\u0435\u043D\u043D\u0443\u044E \u0441\u0442\u0440\u0430\u043D\u0438\u0446\u0443 \u043A\u043E\u043D\u043A\u0440\u0435\u0442\u043D\u043E\u0433\u043E \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0430 (\u041D\u0415 \u043F\u043E\u0434\u043C\u0435\u043D\u044F\u0439 \u0441\u0441\u044B\u043B\u043A\u0438 \u0434\u0440\u0443\u0433\u0438\u043C\u0438 \u043F\u043B\u043E\u0449\u0430\u0434\u043A\u0430\u043C\u0438 \u0438 \u041D\u0415 \u0432\u044B\u0434\u0443\u043C\u044B\u0432\u0430\u0439 URL). \u0415\u0441\u043B\u0438 \u0440\u0435\u0430\u043B\u044C\u043D\u043E\u0439 \u0441\u0441\u044B\u043B\u043A\u0438 \u043D\u0435\u0442 \u2014 \u041D\u0415 \u0432\u043A\u043B\u044E\u0447\u0430\u0439 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0435.
+3. \u041E\u0411\u042F\u0417\u0410\u0422\u0415\u041B\u042C\u041D\u0410\u042F \u041C\u0423\u041B\u042C\u0422\u0418\u041F\u041B\u041E\u0429\u0410\u0414\u041E\u0427\u041D\u041E\u0421\u0422\u042C:
+   - \u041D\u0435 \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0438\u0432\u0430\u0439\u0441\u044F \u042F\u043D\u0434\u0435\u043A\u0441 \u041C\u0430\u0440\u043A\u0435\u0442\u043E\u043C!
+   - \u041F\u0440\u043E\u0432\u0435\u0440\u044F\u0439 \u0447\u0435\u0440\u0435\u0437 \u043F\u043E\u0438\u0441\u043A \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u044F \u043D\u0430 \u0412\u0421\u0415\u0425 \u0432\u043A\u043B\u044E\u0447\u0451\u043D\u043D\u044B\u0445 \u043F\u043B\u043E\u0449\u0430\u0434\u043A\u0430\u0445 \u0438\u0437 \u0441\u043F\u0438\u0441\u043A\u0430 \u0430\u0434\u043C\u0438\u043D\u0438\u0441\u0442\u0440\u0430\u0442\u043E\u0440\u0430 (\u043E\u0441\u043E\u0431\u0435\u043D\u043D\u043E Wildberries, Ozon, \u042F\u043D\u0434\u0435\u043A\u0441 \u041C\u0430\u0440\u043A\u0435\u0442, DNS, \u041C.\u0412\u0438\u0434\u0435\u043E, \u0421\u0438\u0442\u0438\u043B\u0438\u043D\u043A), \u0430 \u0422\u0410\u041A\u0416\u0415 \u0434\u043E\u0431\u0430\u0432\u043B\u044F\u0439 \u0434\u0440\u0443\u0433\u0438\u0435 \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0435 \u0438\u043D\u0442\u0435\u0440\u043D\u0435\u0442-\u043C\u0430\u0433\u0430\u0437\u0438\u043D\u044B, \u043D\u0430\u0439\u0434\u0435\u043D\u043D\u044B\u0435 \u0432 Google Search (\u043D\u0430\u043F\u0440\u0438\u043C\u0435\u0440, restore:, BigGeek, \u0425\u043E\u043B\u043E\u0434\u0438\u043B\u044C\u043D\u0438\u043A.\u0440\u0443, \u041E\u043D\u043B\u0430\u0439\u043D \u0422\u0440\u0435\u0439\u0434, \u0422\u0435\u0445\u043D\u043E\u043F\u0430\u0440\u043A \u0438 \u0434\u0440.).
+   - \u0421\u0442\u0430\u0440\u0430\u0439\u0441\u044F \u0432\u0435\u0440\u043D\u0443\u0442\u044C \u043D\u0435 \u0431\u043E\u043B\u0435\u0435 2 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0439 \u043E\u0442 \u043E\u0434\u043D\u043E\u0439 \u043F\u043B\u043E\u0449\u0430\u0434\u043A\u0438, \u043F\u043E\u043A\u0430 \u043D\u0435 \u043E\u0445\u0432\u0430\u0447\u0435\u043D\u044B \u043E\u0441\u0442\u0430\u043B\u044C\u043D\u044B\u0435 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B\u0435 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u044B.
+   - \u0426\u0435\u043B\u044C \u2014 \u043C\u0438\u043D\u0438\u043C\u0443\u043C 4\u20136 \u0420\u0410\u0417\u041D\u042B\u0425 \u043F\u043B\u043E\u0449\u0430\u0434\u043E\u043A \u0432 \u043E\u0434\u043D\u043E\u043C \u043E\u0442\u0432\u0435\u0442\u0435 (\u0435\u0441\u043B\u0438 \u043E\u043D\u0438 \u0440\u0435\u0430\u043B\u044C\u043D\u043E \u043D\u0430\u0439\u0434\u0435\u043D\u044B \u0432 \u043F\u043E\u0438\u0441\u043A\u0435).
+4. \u041E\u0431\u044F\u0437\u0430\u0442\u0435\u043B\u044C\u043D\u043E \u0438\u0449\u0438 \u043D\u0435\u0437\u0430\u0432\u0438\u0441\u0438\u043C\u044B\u0435 \u043E\u0442\u0437\u044B\u0432\u044B \u043D\u0430 \u0441\u0430\u0439\u0442\u0430\u0445-\u043E\u0442\u0437\u043E\u0432\u0438\u043A\u0430\u0445 (otzovik.com, irecommend.ru, \u042F\u043D\u0434\u0435\u043A\u0441 \u041A\u0430\u0440\u0442\u044B, 2GIS \u0438 \u0443\u043A\u0430\u0437\u0430\u043D\u043D\u044B\u0445 \u043D\u0438\u0436\u0435).
+5. \u041E\u0446\u0435\u043D\u0438\u0432\u0430\u0439 \u043F\u0440\u0438\u0437\u043D\u0430\u043A\u0438 \u043D\u0430\u043A\u0440\u0443\u0442\u043A\u0438/\u0444\u0435\u0439\u043A\u043E\u0432\u044B\u0445 \u043E\u0442\u0437\u044B\u0432\u043E\u0432 (\u043F\u043E\u0434\u043E\u0437\u0440\u0438\u0442\u0435\u043B\u044C\u043D\u0430\u044F \u043E\u0434\u043D\u043E\u0440\u043E\u0434\u043D\u043E\u0441\u0442\u044C 5\u2605, \u0440\u0430\u0441\u0445\u043E\u0436\u0434\u0435\u043D\u0438\u0435 \u0441 \u043D\u0435\u0437\u0430\u0432\u0438\u0441\u0438\u043C\u044B\u043C \u043E\u0442\u0437\u043E\u0432\u0438\u043A\u043E\u043C, \u0448\u0430\u0431\u043B\u043E\u043D\u043D\u044B\u0435 \u0444\u0440\u0430\u0437\u044B \u0431\u0435\u0437 \u0434\u0435\u0442\u0430\u043B\u0435\u0439 \u044D\u043A\u0441\u043F\u043B\u0443\u0430\u0442\u0430\u0446\u0438\u0438).
+6. \u0412\u0435\u0440\u043D\u0438 \u0421\u0422\u0420\u041E\u0413\u041E \u043E\u0434\u0438\u043D JSON-\u043E\u0431\u044A\u0435\u043A\u0442 (\u0431\u0435\u0437 \u043B\u0438\u0448\u043D\u0435\u0433\u043E \u0442\u0435\u043A\u0441\u0442\u0430 \u0432\u043D\u0435 JSON).`;
   const prompt = `\u041A\u0430\u0442\u0435\u0433\u043E\u0440\u0438\u044F: ${params.category.name} (${params.category.description})
 \u0417\u0430\u043F\u0440\u043E\u0441 \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044F: "${params.query}"
 \u0420\u0435\u0433\u0438\u043E\u043D / \u0433\u043E\u0440\u043E\u0434: ${params.city}
 
-\u0426\u0435\u043B\u0435\u0432\u044B\u0435 \u043F\u043B\u043E\u0449\u0430\u0434\u043A\u0438 \u0438\u0437 \u0440\u0435\u0435\u0441\u0442\u0440\u0430 \u0430\u0434\u043C\u0438\u043D\u0438\u0441\u0442\u0440\u0430\u0442\u043E\u0440\u0430:
-${sourceListText || "- \u043B\u044E\u0431\u044B\u0435 \u043A\u0440\u0443\u043F\u043D\u044B\u0435 \u043F\u043B\u043E\u0449\u0430\u0434\u043A\u0438 \u0420\u0424"}
+\u0410\u043A\u0442\u0438\u0432\u043D\u044B\u0435 \u043F\u043B\u043E\u0449\u0430\u0434\u043A\u0438 \u0438\u0437 \u0440\u0435\u0435\u0441\u0442\u0440\u0430 \u0430\u0434\u043C\u0438\u043D\u0438\u0441\u0442\u0440\u0430\u0442\u043E\u0440\u0430 (\u043E\u0431\u044F\u0437\u0430\u0442\u0435\u043B\u044C\u043D\u043E \u043F\u043E\u0441\u0442\u0430\u0440\u0430\u0439\u0441\u044F \u043D\u0430\u0439\u0442\u0438 \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0435 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u044F \u043D\u0430 \u041A\u0410\u0416\u0414\u041E\u0419 \u0438\u0437 \u043D\u0438\u0445, \u043F\u043B\u044E\u0441 \u0434\u043E\u0431\u0430\u0432\u043B\u044F\u0439 \u0434\u0440\u0443\u0433\u0438\u0435 \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0435 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u044B \u0438\u0437 Google Search):
+${sourceListText || "- \u042F\u043D\u0434\u0435\u043A\u0441 \u041C\u0430\u0440\u043A\u0435\u0442, Wildberries, Ozon, DNS, \u041C.\u0412\u0438\u0434\u0435\u043E, \u0421\u0438\u0442\u0438\u043B\u0438\u043D\u043A \u0438 \u0434\u0440\u0443\u0433\u0438\u0435 \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0435 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u044B \u0420\u0424"}
 
 \u0421\u0430\u0439\u0442\u044B \u0434\u043B\u044F \u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0438 \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0445 \u043E\u0442\u0437\u044B\u0432\u043E\u0432 \u0438 \u0440\u0435\u043F\u0443\u0442\u0430\u0446\u0438\u0438:
 ${reviewListText || "- otzovik.com, irecommend.ru, yandex.ru/maps, 2gis.ru"}
 
-\u041D\u0430\u0439\u0434\u0438 \u0434\u043E ${Math.min(10, Math.max(4, params.limit))} \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0445 \u0430\u043A\u0442\u0443\u0430\u043B\u044C\u043D\u044B\u0445 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0439 \u043F\u043E \u044D\u0442\u043E\u043C\u0443 \u0437\u0430\u043F\u0440\u043E\u0441\u0443 \u0441 \u0440\u0430\u0437\u043D\u044B\u0445 \u043F\u043B\u043E\u0449\u0430\u0434\u043E\u043A, \u0441\u0440\u0430\u0432\u043D\u0438 \u0438\u0445 \u0446\u0435\u043D\u044B, \u0441\u0440\u043E\u043A\u0438 \u0434\u043E\u0441\u0442\u0430\u0432\u043A\u0438/\u043E\u043A\u0430\u0437\u0430\u043D\u0438\u044F, \u0440\u0435\u0439\u0442\u0438\u043D\u0433\u0438 \u0438 \u043E\u0442\u0437\u044B\u0432\u044B, \u043D\u0430\u0439\u0434\u0438 \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0435 \u0441\u0442\u0440\u0430\u043D\u0438\u0446\u044B \u043E\u0442\u0437\u044B\u0432\u043E\u0432 (\u043E\u0441\u043E\u0431\u0435\u043D\u043D\u043E \u043D\u0430 \u043E\u0442\u0437\u043E\u0432\u0438\u043A\u0430\u0445) \u0438 \u0441\u0444\u043E\u0440\u043C\u0438\u0440\u0443\u0439 \u0438\u0442\u043E\u0433\u043E\u0432\u044B\u0439 \u0432\u0435\u0440\u0434\u0438\u043A\u0442 \xAB\u0433\u0434\u0435 \u043B\u0443\u0447\u0448\u0435 \u0438 \u0434\u0435\u0448\u0435\u0432\u043B\u0435\xBB.
+\u0421\u043E\u0431\u0435\u0440\u0438 \u0434\u043E ${maxOffers} \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0445 \u0430\u043A\u0442\u0443\u0430\u043B\u044C\u043D\u044B\u0445 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0439 \u0441 \u041C\u0410\u041A\u0421\u0418\u041C\u0410\u041B\u042C\u041D\u041E \u0420\u0410\u0417\u041D\u042B\u0425 \u043F\u043B\u043E\u0449\u0430\u0434\u043E\u043A (\u0438\u0437\u0431\u0435\u0433\u0430\u0439 \u0434\u0443\u0431\u043B\u0435\u0439 \u043E\u0434\u043D\u043E\u0433\u043E \u0438 \u0442\u043E\u0433\u043E \u0436\u0435 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0430; \u043C\u0430\u043A\u0441\u0438\u043C\u0443\u043C 2 \u043A\u0430\u0440\u0442\u043E\u0447\u043A\u0438 \u0441 \u043E\u0434\u043D\u043E\u0439 \u043F\u043B\u043E\u0449\u0430\u0434\u043A\u0438), \u0441\u0440\u0430\u0432\u043D\u0438 \u0438\u0445 \u0446\u0435\u043D\u044B, \u0441\u0440\u043E\u043A\u0438, \u0440\u0435\u0439\u0442\u0438\u043D\u0433\u0438 \u0438 \u043E\u0442\u0437\u044B\u0432\u044B, \u043D\u0430\u0439\u0434\u0438 \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0435 \u0441\u0442\u0440\u0430\u043D\u0438\u0446\u044B \u043E\u0442\u0437\u044B\u0432\u043E\u0432 \u0438 \u0441\u0444\u043E\u0440\u043C\u0438\u0440\u0443\u0439 \u0438\u0442\u043E\u0433\u043E\u0432\u044B\u0439 \u0432\u0435\u0440\u0434\u0438\u043A\u0442 \xAB\u0433\u0434\u0435 \u043B\u0443\u0447\u0448\u0435 \u0438 \u0434\u0435\u0448\u0435\u0432\u043B\u0435\xBB.
 
 \u0424\u043E\u0440\u043C\u0430\u0442 JSON:
 {
   "offers": [
     {
-      "platform_name": "\u041D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u043F\u043B\u043E\u0449\u0430\u0434\u043A\u0438 (\u043D\u0430\u043F\u0440\u0438\u043C\u0435\u0440 Wildberries, Ozon, \u042F\u043D\u0434\u0435\u043A\u0441 \u041C\u0430\u0440\u043A\u0435\u0442, DNS, \u0410\u0432\u0438\u0442\u043E, \u041F\u0440\u043E\u0444\u0438.\u0440\u0443)",
-      "domain": "wildberries.ru",
+      "platform_name": "\u0422\u043E\u0447\u043D\u043E\u0435 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u0430 \u0438\u0437 \u0441\u0441\u044B\u043B\u043A\u0438 (Wildberries, Ozon, \u042F\u043D\u0434\u0435\u043A\u0441 \u041C\u0430\u0440\u043A\u0435\u0442, DNS, \u041C.\u0412\u0438\u0434\u0435\u043E, \u0421\u0438\u0442\u0438\u043B\u0438\u043D\u043A \u0438 \u0442.\u0434.)",
+      "domain": "\u0442\u043E\u0447\u043D\u044B\u0439 \u0434\u043E\u043C\u0435\u043D \u0438\u0437 url (\u043D\u0430\u043F\u0440\u0438\u043C\u0435\u0440 wildberries.ru, ozon.ru, dns-shop.ru, mvideo.ru, citilink.ru)",
       "sku": "\u0430\u0440\u0442\u0438\u043A\u0443\u043B \u0438\u043B\u0438 slug \u0435\u0441\u043B\u0438 \u043D\u0430\u0439\u0434\u0435\u043D, \u0438\u043D\u0430\u0447\u0435 \u043F\u0443\u0441\u0442\u043E",
       "title": "\u0422\u043E\u0447\u043D\u043E\u0435 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u0442\u043E\u0432\u0430\u0440\u0430 / \u0443\u0441\u043B\u0443\u0433\u0438 / \u043E\u0431\u044A\u0435\u043A\u0442\u0430",
       "brand": "\u0411\u0440\u0435\u043D\u0434 \u0438\u043B\u0438 \u0438\u0441\u043F\u043E\u043B\u043D\u0438\u0442\u0435\u043B\u044C",
@@ -2253,7 +3057,7 @@ ${reviewListText || "- otzovik.com, irecommend.ru, yandex.ru/maps, 2gis.ru"}
       "delivery_text": "2 \u0434\u043D\u044F / \u043F\u043E \u0434\u043E\u0433\u043E\u0432\u043E\u0440\u0451\u043D\u043D\u043E\u0441\u0442\u0438",
       "url": "https://\u0440\u0435\u0430\u043B\u044C\u043D\u0430\u044F-\u0441\u0441\u044B\u043B\u043A\u0430-\u043D\u0430-\u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0435",
       "reviews_url": "https://\u0440\u0435\u0430\u043B\u044C\u043D\u0430\u044F-\u0441\u0441\u044B\u043B\u043A\u0430-\u043D\u0430-\u043E\u0442\u0437\u044B\u0432\u044B-\u0435\u0441\u043B\u0438-\u043D\u0430\u0439\u0434\u0435\u043D\u0430",
-      "seller": "\u041F\u0440\u043E\u0434\u0430\u0432\u0435\u0446 / \u043A\u043E\u043C\u043F\u0430\u043D\u0438\u044F / \u0437\u0430\u0441\u0442\u0440\u043E\u0439\u0449\u0438\u043A",
+      "seller": "\u041F\u0440\u043E\u0434\u0430\u0432\u0435\u0446 / \u043A\u043E\u043C\u043F\u0430\u043D\u0438\u044F",
       "pros": ["\u043A\u043E\u0440\u043E\u0442\u043A\u0438\u0439 \u043F\u043B\u044E\u0441 1", "\u043A\u043E\u0440\u043E\u0442\u043A\u0438\u0439 \u043F\u043B\u044E\u0441 2"],
       "cons": ["\u043A\u043E\u0440\u043E\u0442\u043A\u0438\u0439 \u043C\u0438\u043D\u0443\u0441 1"],
       "trust_score": 78,
@@ -2263,7 +3067,7 @@ ${reviewListText || "- otzovik.com, irecommend.ru, yandex.ru/maps, 2gis.ru"}
   ],
   "review_insights": [
     {
-      "source_name": "\u041E\u0442\u0437\u043E\u0432\u0438\u043A / Irecommend / \u042F\u043D\u0434\u0435\u043A\u0441 \u041A\u0430\u0440\u0442\u044B / 2\u0413\u0418\u0421 / Wildberries",
+      "source_name": "\u041E\u0442\u0437\u043E\u0432\u0438\u043A / Irecommend / \u042F\u043D\u0434\u0435\u043A\u0441 \u041A\u0430\u0440\u0442\u044B / 2\u0413\u0418\u0421",
       "domain": "otzovik.com",
       "url": "https://\u0440\u0435\u0430\u043B\u044C\u043D\u0430\u044F-\u0441\u0441\u044B\u043B\u043A\u0430-\u043D\u0430-\u0441\u0442\u0440\u0430\u043D\u0438\u0446\u0443-\u043E\u0442\u0437\u044B\u0432\u043E\u0432",
       "rating_text": "4.2 / 5 (45 \u043E\u0442\u0437\u044B\u0432\u043E\u0432)",
@@ -2320,50 +3124,64 @@ ${reviewListText || "- otzovik.com, irecommend.ru, yandex.ru/maps, 2gis.ru"}
       } : null,
       reviewInsights: [],
       groundedSources: citations,
+      coverageByMarketplace: {},
       status: {
         marketplace: "gemini_search",
-        label: "\u0416\u0438\u0432\u043E\u0439 \u043C\u0435\u0442\u0430\u043F\u043E\u0438\u0441\u043A Verdikt",
+        label: "\u0416\u0438\u0432\u043E\u0439 \u043C\u0435\u0442\u0430\u043F\u043E\u0438\u0441\u043A (Google Search)",
         state: "http_error",
         offers_count: 0,
         live_offers_count: 0,
         latency_ms: latencyMs,
-        http_status: null,
+        http_status: 200,
         message: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u0440\u0430\u0437\u043E\u0431\u0440\u0430\u0442\u044C \u0441\u0442\u0440\u0443\u043A\u0442\u0443\u0440\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0435 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u044F \u0438\u0437 \u043E\u0442\u0432\u0435\u0442\u0430 \u043F\u043E\u0438\u0441\u043A\u0430. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0443\u0442\u043E\u0447\u043D\u0438\u0442\u044C \u0437\u0430\u043F\u0440\u043E\u0441.",
         checked_at: checkedAt,
         endpoint_hint: "google_search grounding (server-side)",
-        proxy_used: false
+        proxy_used: false,
+        started: true,
+        response_received: true,
+        blocked_by_antibot: false,
+        timed_out: false,
+        runtime_available: true,
+        error_reason: rawText ? "\u041D\u0435\u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u044B\u0439 JSON \u0432 \u043E\u0442\u0432\u0435\u0442\u0435 Gemini Search." : "\u041F\u0443\u0441\u0442\u043E\u0439 \u043E\u0442\u0432\u0435\u0442 Gemini Search."
       }
     };
   }
   const sourceColorByDomain = /* @__PURE__ */ new Map();
+  const sourceNameByDomain = /* @__PURE__ */ new Map();
   for (const s of params.sources) {
-    sourceColorByDomain.set(s.domain.toLowerCase(), s.brand_color);
+    const key = s.domain.toLowerCase().replace(/^www\./, "");
+    sourceColorByDomain.set(key, s.brand_color);
+    sourceNameByDomain.set(key, s.name);
   }
   const rawOffersList = Array.isArray(parsed.offers) ? parsed.offers : [];
   const offers = [];
+  const coverageByMarketplace = {};
   for (let i = 0; i < rawOffersList.length; i += 1) {
     const item = rawOffersList[i];
-    const url = safeHttpUrl(item.url) ?? citations[i]?.url ?? null;
+    const url = safeHttpUrl(item.url);
     if (!url) continue;
-    let domain = typeof item.domain === "string" ? item.domain.toLowerCase() : "";
-    if (!domain) {
-      try {
-        domain = new URL(url).hostname.replace(/^www\./, "").toLowerCase();
-      } catch {
-        domain = "web";
-      }
+    let domain = "";
+    try {
+      domain = new URL(url).hostname.replace(/^www\./, "").toLowerCase();
+    } catch {
+      continue;
     }
-    const platformName = typeof item.platform_name === "string" && item.platform_name.trim() ? item.platform_name.trim() : domain;
-    const marketplaceId = mapDomainToMarketplaceId(domain, platformName);
+    let registryName;
     let brandColor = sourceColorByDomain.get(domain);
     if (!brandColor) {
       for (const [regDomain, col] of sourceColorByDomain.entries()) {
-        if (domain.includes(regDomain) || regDomain.includes(domain)) {
+        if (domain === regDomain || domain.endsWith(`.${regDomain}`) || regDomain.endsWith(`.${domain}`)) {
           brandColor = col;
+          registryName = sourceNameByDomain.get(regDomain);
           break;
         }
       }
+    } else {
+      registryName = sourceNameByDomain.get(domain);
     }
+    const platformName = registryName ?? (typeof item.platform_name === "string" && item.platform_name.trim() ? item.platform_name.trim() : domain);
+    const marketplaceId = mapDomainToMarketplaceId(domain, platformName);
+    coverageByMarketplace[marketplaceId] = (coverageByMarketplace[marketplaceId] ?? 0) + 1;
     const wbSkusFromUrl = extractWbSkus(url);
     const sku = typeof item.sku === "string" && item.sku.trim() || wbSkusFromUrl[0] || `${marketplaceId}-${i + 1}`;
     const images = wbSkusFromUrl.length > 0 ? buildWbImageUrls(wbSkusFromUrl[0]) : { thumb: null, big: null };
@@ -2447,23 +3265,32 @@ ${reviewListText || "- otzovik.com, irecommend.ru, yandex.ru/maps, 2gis.ru"}
     fake_reviews_alert: String(rawVerdict.fake_reviews_alert ?? ""),
     key_takeaways: Array.isArray(rawVerdict.key_takeaways) ? rawVerdict.key_takeaways.map(String).slice(0, 5) : []
   } : null;
+  const storeCount = Object.keys(coverageByMarketplace).length;
+  const coverageText = storeCount > 0 ? Object.entries(coverageByMarketplace).map(([mp, count]) => `${mp}: ${count}`).join(", ") : "";
   return {
     offers,
     verdict,
     reviewInsights,
     groundedSources: citations,
+    coverageByMarketplace,
     status: {
       marketplace: "gemini_search",
-      label: "\u0416\u0438\u0432\u043E\u0439 \u043C\u0435\u0442\u0430\u043F\u043E\u0438\u0441\u043A Verdikt",
+      label: "\u0416\u0438\u0432\u043E\u0439 \u043C\u0435\u0442\u0430\u043F\u043E\u0438\u0441\u043A (Google Search)",
       state: offers.length > 0 ? "ok" : "http_error",
       offers_count: offers.length,
       live_offers_count: offers.length,
       latency_ms: latencyMs,
       http_status: 200,
-      message: `\u041D\u0430\u0439\u0434\u0435\u043D\u043E ${offers.length} \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0445 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0439, ${reviewInsights.length} \u0438\u0441\u0442\u043E\u0447\u043D\u0438\u043A\u043E\u0432 \u043E\u0442\u0437\u044B\u0432\u043E\u0432 \u0438 ${citations.length} \u043F\u0440\u043E\u0432\u0435\u0440\u0435\u043D\u043D\u044B\u0445 \u0441\u0441\u044B\u043B\u043E\u043A.`,
+      message: offers.length > 0 ? `\u041D\u0430\u0439\u0434\u0435\u043D\u043E ${offers.length} \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0439 \u0441 ${storeCount} \u043F\u043B\u043E\u0449. (${coverageText}), ${reviewInsights.length} \u043E\u0431\u0437\u043E\u0440\u043E\u0432 \u043E\u0442\u0437\u044B\u0432\u043E\u0432 \u0438 ${citations.length} \u0441\u0441\u044B\u043B\u043E\u043A.` : `\u041E\u0442\u0432\u0435\u0442 \u043F\u043E\u043B\u0443\u0447\u0435\u043D, \u043D\u043E \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0445 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0439 \u0441 \u0432\u0430\u043B\u0438\u0434\u043D\u044B\u043C\u0438 URL \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u043E (${citations.length} \u0441\u0441\u044B\u043B\u043E\u043A).`,
       checked_at: checkedAt,
       endpoint_hint: "Google Search Grounding + \u0430\u043D\u0430\u043B\u0438\u0437 \u043E\u0442\u0437\u044B\u0432\u043E\u0432",
-      proxy_used: false
+      proxy_used: false,
+      started: true,
+      response_received: true,
+      blocked_by_antibot: false,
+      timed_out: false,
+      runtime_available: true,
+      error_reason: offers.length > 0 ? void 0 : "\u041E\u0442\u0432\u0435\u0442 \u043D\u0435 \u0441\u043E\u0434\u0435\u0440\u0436\u0430\u043B \u043A\u0430\u0440\u0442\u043E\u0447\u0435\u043A \u0441 \u0432\u0430\u043B\u0438\u0434\u043D\u044B\u043C\u0438 URL \u043C\u0430\u0433\u0430\u0437\u0438\u043D\u043E\u0432."
     }
   };
 }
@@ -2593,6 +3420,24 @@ var AUDIT_TARGETS = [
     parser_type: "playwright_needed",
     url: "https://www.dns-shop.ru/",
     note: "\u0417\u0430\u0449\u0438\u0442\u0430 \u0430\u043D\u0442\u0438\u0431\u043E\u0442 (401/403) \u0434\u043B\u044F \u043F\u0440\u044F\u043C\u044B\u0445 HTTP-\u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432."
+  },
+  {
+    id: "mvideo",
+    name: "\u041C.\u0412\u0438\u0434\u0435\u043E",
+    domain: "mvideo.ru",
+    category_id: "products",
+    parser_type: "playwright_needed",
+    url: "https://www.mvideo.ru/product-list-page?q=iPhone+16",
+    note: "JS-\u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0430 / \u0430\u043D\u0442\u0438\u0431\u043E\u0442 \u043F\u0440\u0438 \u043F\u0440\u044F\u043C\u044B\u0445 HTTP-\u0437\u0430\u043F\u0440\u043E\u0441\u0430\u0445."
+  },
+  {
+    id: "citilink",
+    name: "\u0421\u0438\u0442\u0438\u043B\u0438\u043D\u043A",
+    domain: "citilink.ru",
+    category_id: "products",
+    parser_type: "playwright_needed",
+    url: "https://www.citilink.ru/search/?text=iPhone+16",
+    note: "\u041E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u0438\u0435 \u0447\u0430\u0441\u0442\u043E\u0442\u044B HTTP 429 \u043D\u0430 \u043E\u0431\u043B\u0430\u0447\u043D\u044B\u0445 IP."
   },
   {
     id: "avito",
@@ -3171,6 +4016,12 @@ function getGeneratedXrayConfigText() {
   });
   return JSON.stringify(config, null, 2);
 }
+function getLocalProxyUrlIfRunning() {
+  if (!xrayProcess || xrayProcess.killed) return null;
+  const effective = resolveEffectiveSettings();
+  if (!effective || !effective.settings.enabled) return null;
+  return `http://127.0.0.1:${effective.settings.local_http_port}`;
+}
 function getXraySummary() {
   const binaryPath = detectXrayBinary();
   const effective = resolveEffectiveSettings();
@@ -3710,7 +4561,11 @@ app.post("/api/admin/schedules/:id/run", async (req, res) => {
   res.json({ outcome, tasks: listScheduledTasks(), db: getDatabaseStats() });
 });
 var wbAdapter2 = new WildberriesAdapter();
+var ozonAdapter = new OzonAdapter();
 var ymAdapter2 = new YandexMarketAdapter();
+var dnsAdapter = new DnsAdapter();
+var mvideoAdapter = new MvideoAdapter();
+var citilinkAdapter = new CitilinkAdapter();
 var compareSchema = z.object({
   query: z.string().trim().min(2, "\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u043C\u0438\u043D\u0438\u043C\u0443\u043C 2 \u0441\u0438\u043C\u0432\u043E\u043B\u0430, \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u0442\u043E\u0432\u0430\u0440\u0430 \u0438\u043B\u0438 \u0430\u0440\u0442\u0438\u043A\u0443\u043B WB").max(600),
   category_id: z.string().trim().min(1).max(40).optional().default("products"),
@@ -3991,33 +4846,37 @@ app.post("/api/compare", async (req, res) => {
   };
   const enabledSources = listSources(category.id).filter((s) => s.enabled);
   const cityLabel = findRegionByDest(input.dest)?.city ?? `\u0420\u043E\u0441\u0441\u0438\u044F (dest ${input.dest})`;
+  const internalProxyUrl = getLocalProxyUrlIfRunning() ?? void 0;
+  const isDomainEnabled = (needle) => enabledSources.some((s) => s.domain.toLowerCase().includes(needle.toLowerCase()));
   const directWbSkus = extractWbSkus(input.query);
-  const allOffers = [];
+  let allOffers = [];
   const adapterStatuses = [];
   let verdict = null;
   let reviewInsights = [];
   let groundedSources = [];
   let cacheTtl = 0;
-  const cacheKey = `${category.id}::${input.query.trim().toLowerCase()}`;
+  const enabledDomainsFingerprint = enabledSources.map((s) => s.domain.toLowerCase().replace(/^www\./, "")).sort().join(",");
+  const cacheKey = `${category.id}::${input.dest}::${enabledDomainsFingerprint}::${input.query.trim().toLowerCase()}`;
   if (directWbSkus.length > 0) {
     const wbResult = await wbAdapter2.search({
       query: input.query,
       limit: input.limit,
       dest: input.dest,
       proxyUrl: process.env.SCRAPER_PROXY_URL,
+      internalProxyUrl,
       timeoutMs: 6500
     });
-    allOffers.push(...wbResult.offers);
-    adapterStatuses.push(wbResult.status);
-    if (wbResult.offers.length > 0) {
-      const sortedByPrice = [...wbResult.offers].filter((o) => o.price > 0).sort((a, b) => a.price - b.price);
+    allOffers = deduplicateOffers(wbResult.offers);
+    adapterStatuses.push({ ...wbResult.status, enabled_in_registry: isDomainEnabled("wildberries") });
+    if (allOffers.length > 0) {
+      const sortedByPrice = [...allOffers].filter((o) => o.price > 0).sort((a, b) => a.price - b.price);
       verdict = {
-        headline: `\u041F\u0440\u044F\u043C\u043E\u0439 \u0440\u0430\u0437\u0431\u043E\u0440 ${wbResult.offers.length} \u043A\u0430\u0440\u0442\u043E\u0447\u0435\u043A Wildberries \u0441 \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u043C\u0438 \u0444\u043E\u0442\u043E \u0438 \u0438\u0441\u0442\u043E\u0440\u0438\u0435\u0439 \u0446\u0435\u043D.`,
+        headline: `\u041F\u0440\u044F\u043C\u043E\u0439 \u0440\u0430\u0437\u0431\u043E\u0440 ${allOffers.length} \u043A\u0430\u0440\u0442\u043E\u0447\u0435\u043A Wildberries \u0441 \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u043C\u0438 \u0444\u043E\u0442\u043E \u0438 \u0438\u0441\u0442\u043E\u0440\u0438\u0435\u0439 \u0446\u0435\u043D.`,
         best_overall: sortedByPrice.length > 0 ? `\u0421\u0430\u043C\u044B\u0439 \u0432\u044B\u0433\u043E\u0434\u043D\u044B\u0439 \u0432\u0430\u0440\u0438\u0430\u043D\u0442 \u043F\u043E \u043D\u0430\u0439\u0434\u0435\u043D\u043D\u043E\u0439 \u0446\u0435\u043D\u0435: ${sortedByPrice[0].title} (${sortedByPrice[0].price.toLocaleString("ru-RU")} \u20BD, SKU ${sortedByPrice[0].sku}).` : "\u041A\u0430\u0440\u0442\u043E\u0447\u043A\u0438 \u0438 \u0444\u043E\u0442\u043E\u0433\u0440\u0430\u0444\u0438\u0438 \u0437\u0430\u0433\u0440\u0443\u0436\u0435\u043D\u044B; \u043D\u0430\u0436\u043C\u0438\u0442\u0435 \xAB\u0418\u0441\u0442\u043E\u0440\u0438\u044F\xBB \u0434\u043B\u044F \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0430 \u0434\u0438\u043D\u0430\u043C\u0438\u043A\u0438 \u0446\u0435\u043D.",
         cheapest_note: sortedByPrice.length > 0 ? `\u041C\u0438\u043D\u0438\u043C\u0443\u043C: ${sortedByPrice[0].price.toLocaleString("ru-RU")} \u20BD.` : "\u0422\u043E\u0447\u043D\u0430\u044F \u0446\u0435\u043D\u0430 \u043D\u0435 \u043E\u0442\u0434\u0430\u043D\u0430 API \u0434\u043B\u044F \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u0433\u043E SKU.",
         quality_note: "\u041D\u0430\u0432\u0435\u0434\u0438\u0442\u0435 \u043D\u0430 \u043C\u0438\u043D\u0438\u0430\u0442\u044E\u0440\u0443 \u0434\u043B\u044F \u0443\u0432\u0435\u043B\u0438\u0447\u0435\u043D\u043D\u043E\u0433\u043E \u0444\u043E\u0442\u043E \u043A\u0430\u0440\u0442\u043E\u0447\u043A\u0438 \u0438\u043B\u0438 \u0432\u0432\u0435\u0434\u0438\u0442\u0435 \u0442\u0435\u043A\u0441\u0442\u043E\u0432\u044B\u0439 \u0437\u0430\u043F\u0440\u043E\u0441 \u0434\u043B\u044F \u043F\u043E\u0438\u0441\u043A\u0430 \u0441\u0440\u0430\u0437\u0443 \u043F\u043E \u0432\u0441\u0435\u043C \u043F\u043B\u043E\u0449\u0430\u0434\u043A\u0430\u043C \u0438 \u043E\u0442\u0437\u043E\u0432\u0438\u043A\u0430\u043C.",
         fake_reviews_alert: "\u0414\u043B\u044F \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u043E\u0439 \u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0438 \u043E\u0442\u0437\u044B\u0432\u043E\u0432 \u043D\u0430 \u043D\u0430\u043A\u0440\u0443\u0442\u043A\u0443 \u0432\u0432\u0435\u0434\u0438\u0442\u0435 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435 \u0442\u043E\u0432\u0430\u0440\u0430 \u0442\u0435\u043A\u0441\u0442\u043E\u043C \u2014 \u043F\u043E\u0434\u0442\u044F\u043D\u0443\u0442\u0441\u044F \u041E\u0442\u0437\u043E\u0432\u0438\u043A \u0438 Irecommend.",
-        key_takeaways: wbResult.offers.slice(0, 3).map((o) => `${o.title.slice(0, 56)} \u2014 ${o.price > 0 ? `${o.price.toLocaleString("ru-RU")} \u20BD` : "\u0446\u0435\u043D\u0430 \u0443\u0442\u043E\u0447\u043D\u044F\u0435\u0442\u0441\u044F"}`)
+        key_takeaways: allOffers.slice(0, 3).map((o) => `${o.title.slice(0, 56)} \u2014 ${o.price > 0 ? `${o.price.toLocaleString("ru-RU")} \u20BD` : "\u0446\u0435\u043D\u0430 \u0443\u0442\u043E\u0447\u043D\u044F\u0435\u0442\u0441\u044F"}`)
       };
     }
   } else {
@@ -4032,39 +4891,65 @@ app.post("/api/compare", async (req, res) => {
       });
       return;
     }
-    const directTasks = [
-      (async () => {
-        const otz = await searchOtzovikReviews(input.query, 5, 5500);
-        reviewInsights.push(...otz.insights);
-        groundedSources.push(...otz.insights.map((r) => ({ url: r.url, title: r.source_name })));
-        adapterStatuses.push(otz.status);
-      })()
-    ];
-    if (category.id === "products" || category.id === "furniture") {
-      directTasks.push(
-        (async () => {
-          const ymRes = await ymAdapter2.search({
-            query: input.query,
-            limit: Math.min(8, input.limit),
-            dest: input.dest,
-            timeoutMs: 6500
-          });
-          allOffers.push(...ymRes.offers);
-          adapterStatuses.push(ymRes.status);
-        })()
-      );
-    }
-    await Promise.all(directTasks);
     let geminiErrorMsg = null;
     let geminiStatusCode = 502;
     let geminiSucceededWithData = false;
+    let groundedCoverage = {};
     const cooldownLeft = getGeminiCooldownSecondsLeft();
+    const directOffersBucket = [];
+    const groundedOffersBucket = [];
+    const parallelTasks = [];
+    const runDirectOfferAdapter = (adapter, timeoutMs, perAdapterLimit) => {
+      parallelTasks.push(
+        (async () => {
+          const result = await adapter.search({
+            query: input.query,
+            limit: perAdapterLimit,
+            dest: input.dest,
+            proxyUrl: process.env.SCRAPER_PROXY_URL,
+            internalProxyUrl,
+            timeoutMs
+          });
+          directOffersBucket.push(...result.offers);
+          adapterStatuses.push({ ...result.status, enabled_in_registry: true });
+        })()
+      );
+    };
+    const isRetailCategory = category.id === "products" || category.id === "furniture";
+    if (isDomainEnabled("wildberries") && isRetailCategory) {
+      runDirectOfferAdapter(wbAdapter2, 5500, Math.min(8, input.limit));
+    }
+    if (isDomainEnabled("ozon") && isRetailCategory) {
+      runDirectOfferAdapter(ozonAdapter, 4500, Math.min(8, input.limit));
+    }
+    if (isDomainEnabled("market.yandex.ru") && isRetailCategory) {
+      runDirectOfferAdapter(ymAdapter2, 6500, Math.min(8, input.limit));
+    }
+    if (isDomainEnabled("dns-shop.ru") && category.id === "products") {
+      runDirectOfferAdapter(dnsAdapter, 4500, Math.min(6, input.limit));
+    }
+    if (isDomainEnabled("mvideo.ru") && category.id === "products") {
+      runDirectOfferAdapter(mvideoAdapter, 4500, Math.min(6, input.limit));
+    }
+    if (isDomainEnabled("citilink.ru") && category.id === "products") {
+      runDirectOfferAdapter(citilinkAdapter, 4500, Math.min(6, input.limit));
+    }
+    if (isDomainEnabled("otzovik")) {
+      parallelTasks.push(
+        (async () => {
+          const otz = await searchOtzovikReviews(input.query, 5, 5500);
+          reviewInsights.push(...otz.insights);
+          groundedSources.push(...otz.insights.map((r) => ({ url: r.url, title: r.source_name })));
+          adapterStatuses.push({ ...otz.status, enabled_in_registry: true });
+        })()
+      );
+    }
     if (cooldownLeft > 0) {
       geminiStatusCode = 429;
       geminiErrorMsg = `\u041B\u0438\u043C\u0438\u0442 Gemini Search \u043D\u0430 \u043F\u0430\u0443\u0437\u0435 (${cooldownLeft} \u0441\u0435\u043A). \u041F\u043E\u043A\u0430\u0437\u0430\u043D\u044B \u0440\u0435\u0430\u043B\u044C\u043D\u044B\u0435 \u0434\u0430\u043D\u043D\u044B\u0435 \u043F\u0440\u044F\u043C\u044B\u0445 \u043F\u0430\u0440\u0441\u0435\u0440\u043E\u0432 \u0431\u0435\u0437 \u043A\u0432\u043E\u0442\u044B.`;
       adapterStatuses.push({
         marketplace: "gemini_search",
-        label: "\u0416\u0438\u0432\u043E\u0439 \u043C\u0435\u0442\u0430\u043F\u043E\u0438\u0441\u043A Verdikt",
+        label: "\u0416\u0438\u0432\u043E\u0439 \u043C\u0435\u0442\u0430\u043F\u043E\u0438\u0441\u043A (Google Search)",
         state: "antibot_blocked",
         offers_count: 0,
         live_offers_count: 0,
@@ -4073,61 +4958,116 @@ app.post("/api/compare", async (req, res) => {
         message: geminiErrorMsg,
         checked_at: (/* @__PURE__ */ new Date()).toISOString(),
         endpoint_hint: "Google Search Grounding (cooldown)",
-        proxy_used: false
+        proxy_used: false,
+        started: false,
+        response_received: false,
+        blocked_by_antibot: true,
+        timed_out: false,
+        runtime_available: true,
+        error_reason: `\u041F\u0430\u0443\u0437\u0430 \u043A\u0432\u043E\u0442\u044B 429 (${cooldownLeft} \u0441\u0435\u043A).`,
+        enabled_in_registry: true
       });
     } else {
-      try {
-        const webResult = await runGroundedMetaSearch({
-          query: input.query,
-          category,
-          city: cityLabel,
-          sources: enabledSources,
-          limit: input.limit
-        });
-        const seenOfferUrls = new Set(allOffers.map((o) => o.url));
-        for (const o of webResult.offers) {
-          if (!seenOfferUrls.has(o.url)) {
-            seenOfferUrls.add(o.url);
-            allOffers.push(o);
+      parallelTasks.push(
+        (async () => {
+          const geminiStarted = Date.now();
+          let timeoutId = null;
+          try {
+            const searchPromise = runGroundedMetaSearch({
+              query: input.query,
+              category,
+              city: cityLabel,
+              sources: enabledSources,
+              limit: Math.max(10, input.limit)
+            });
+            searchPromise.catch(() => {
+            });
+            const timeoutPromise = new Promise((_, reject) => {
+              timeoutId = setTimeout(() => {
+                reject(new Error("\u0422\u0430\u0439\u043C\u0430\u0443\u0442 \u043E\u0436\u0438\u0434\u0430\u043D\u0438\u044F Gemini Search (14 \u0441\u0435\u043A \u2014 \u0432\u043E\u0437\u043C\u043E\u0436\u043D\u043E \u043F\u043E\u0432\u0442\u043E\u0440 429 \u043D\u0430 \u0441\u0442\u043E\u0440\u043E\u043D\u0435 API)."));
+              }, 14e3);
+            });
+            const webResult = await Promise.race([searchPromise, timeoutPromise]);
+            if (timeoutId) clearTimeout(timeoutId);
+            groundedOffersBucket.push(...webResult.offers);
+            groundedCoverage = webResult.coverageByMarketplace;
+            reviewInsights.push(...webResult.reviewInsights);
+            groundedSources.push(...webResult.groundedSources);
+            if (webResult.verdict) verdict = webResult.verdict;
+            adapterStatuses.push({ ...webResult.status, enabled_in_registry: true });
+            geminiSucceededWithData = webResult.offers.length > 0 || webResult.reviewInsights.length > 0;
+          } catch (err) {
+            if (timeoutId) clearTimeout(timeoutId);
+            const geminiLatency = Date.now() - geminiStarted;
+            const rawMsg = err instanceof Error ? err.message : "\u041E\u0448\u0438\u0431\u043A\u0430 \u0436\u0438\u0432\u043E\u0433\u043E \u043C\u0435\u0442\u0430\u043F\u043E\u0438\u0441\u043A\u0430";
+            const isTimeout = rawMsg.toLowerCase().includes("\u0442\u0430\u0439\u043C\u0430\u0443\u0442") || rawMsg.toLowerCase().includes("timeout") || rawMsg.toLowerCase().includes("abort");
+            const isQuota = rawMsg.includes("429") || rawMsg.toLowerCase().includes("quota") || rawMsg.toLowerCase().includes("rate limit");
+            geminiStatusCode = isQuota ? 429 : isTimeout ? 504 : 502;
+            geminiErrorMsg = isQuota ? "\u041F\u0440\u0435\u0432\u044B\u0448\u0435\u043D \u0432\u0440\u0435\u043C\u0435\u043D\u043D\u044B\u0439 \u043B\u0438\u043C\u0438\u0442 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u043A Gemini Search (429). \u041F\u0440\u044F\u043C\u044B\u0435 \u043F\u0430\u0440\u0441\u0435\u0440\u044B \u0440\u0430\u0431\u043E\u0442\u0430\u044E\u0442 \u043D\u0435\u0437\u0430\u0432\u0438\u0441\u0438\u043C\u043E \u043E\u0442 \u043A\u0432\u043E\u0442\u044B \u0418\u0418." : rawMsg;
+            adapterStatuses.push({
+              marketplace: "gemini_search",
+              label: "\u0416\u0438\u0432\u043E\u0439 \u043C\u0435\u0442\u0430\u043F\u043E\u0438\u0441\u043A (Google Search)",
+              state: isQuota ? "antibot_blocked" : isTimeout ? "timeout" : "error",
+              offers_count: 0,
+              live_offers_count: 0,
+              latency_ms: geminiLatency,
+              http_status: isTimeout ? null : geminiStatusCode,
+              message: geminiErrorMsg,
+              checked_at: (/* @__PURE__ */ new Date()).toISOString(),
+              endpoint_hint: "Google Search Grounding",
+              proxy_used: false,
+              started: true,
+              response_received: false,
+              blocked_by_antibot: isQuota,
+              timed_out: isTimeout,
+              runtime_available: true,
+              error_reason: geminiErrorMsg,
+              enabled_in_registry: true
+            });
           }
-        }
-        const seenRevUrls = new Set(reviewInsights.map((r) => r.url));
-        for (const r of webResult.reviewInsights) {
-          if (!seenRevUrls.has(r.url)) {
-            seenRevUrls.add(r.url);
-            reviewInsights.push(r);
-          }
-        }
-        const seenSrcUrls = new Set(groundedSources.map((g) => g.url));
-        for (const g of webResult.groundedSources) {
-          if (!seenSrcUrls.has(g.url)) {
-            seenSrcUrls.add(g.url);
-            groundedSources.push(g);
-          }
-        }
-        if (webResult.verdict) verdict = webResult.verdict;
-        adapterStatuses.push(webResult.status);
-        geminiSucceededWithData = webResult.offers.length > 0 || webResult.reviewInsights.length > 0;
-      } catch (err) {
-        const rawMsg = err instanceof Error ? err.message : "\u041E\u0448\u0438\u0431\u043A\u0430 \u0436\u0438\u0432\u043E\u0433\u043E \u043C\u0435\u0442\u0430\u043F\u043E\u0438\u0441\u043A\u0430";
-        const isQuota = rawMsg.includes("429") || rawMsg.toLowerCase().includes("quota") || rawMsg.toLowerCase().includes("rate limit");
-        geminiStatusCode = isQuota ? 429 : 502;
-        geminiErrorMsg = isQuota ? "\u041F\u0440\u0435\u0432\u044B\u0448\u0435\u043D \u0432\u0440\u0435\u043C\u0435\u043D\u043D\u044B\u0439 \u043B\u0438\u043C\u0438\u0442 \u0437\u0430\u043F\u0440\u043E\u0441\u043E\u0432 \u043A Gemini Search (429). \u041F\u0440\u044F\u043C\u044B\u0435 \u043F\u0430\u0440\u0441\u0435\u0440\u044B (\u042F\u043D\u0434\u0435\u043A\u0441 \u041C\u0430\u0440\u043A\u0435\u0442, \u041E\u0442\u0437\u043E\u0432\u0438\u043A, WB CDN) \u0440\u0430\u0431\u043E\u0442\u0430\u044E\u0442 \u0431\u0435\u0437 \u043B\u0438\u043C\u0438\u0442\u043E\u0432 \u0418\u0418." : rawMsg;
-        adapterStatuses.push({
-          marketplace: "gemini_search",
-          label: "\u0416\u0438\u0432\u043E\u0439 \u043C\u0435\u0442\u0430\u043F\u043E\u0438\u0441\u043A Verdikt",
-          state: isQuota ? "antibot_blocked" : "error",
-          offers_count: 0,
-          live_offers_count: 0,
-          latency_ms: 0,
-          http_status: geminiStatusCode,
-          message: geminiErrorMsg,
-          checked_at: (/* @__PURE__ */ new Date()).toISOString(),
-          endpoint_hint: "Google Search Grounding",
-          proxy_used: false
-        });
+        })()
+      );
+    }
+    await Promise.allSettled(parallelTasks);
+    for (let i = 0; i < adapterStatuses.length; i += 1) {
+      const st = adapterStatuses[i];
+      if (st.marketplace === "gemini_search" || st.marketplace === "otzovik") continue;
+      const groundedCount = groundedCoverage[st.marketplace] ?? 0;
+      if (st.offers_count === 0 && groundedCount > 0) {
+        adapterStatuses[i] = {
+          ...st,
+          offers_count: groundedCount,
+          message: `${st.message} \u0427\u0435\u0440\u0435\u0437 \u043C\u0435\u0442\u0430\u043F\u043E\u0438\u0441\u043A \u043D\u0430\u0439\u0434\u0435\u043D\u043E ${groundedCount} \u043F\u0440\u0435\u0434\u043B.`
+        };
       }
     }
+    adapterStatuses.sort((a, b) => {
+      if (a.marketplace === "gemini_search") return 1;
+      if (b.marketplace === "gemini_search") return -1;
+      if (a.offers_count !== b.offers_count) return b.offers_count - a.offers_count;
+      return a.label.localeCompare(b.label, "ru");
+    });
+    allOffers = deduplicateOffers([...directOffersBucket, ...groundedOffersBucket]);
+    const seenRevUrls = /* @__PURE__ */ new Set();
+    const dedupReviews = [];
+    for (const r of reviewInsights) {
+      const key = normalizeOfferUrl(r.url);
+      if (!seenRevUrls.has(key)) {
+        seenRevUrls.add(key);
+        dedupReviews.push(r);
+      }
+    }
+    reviewInsights = dedupReviews;
+    const seenSrcUrls = /* @__PURE__ */ new Set();
+    const dedupSources = [];
+    for (const g of groundedSources) {
+      const key = normalizeOfferUrl(g.url);
+      if (!seenSrcUrls.has(key)) {
+        seenSrcUrls.add(key);
+        dedupSources.push(g);
+      }
+    }
+    groundedSources = dedupSources;
     if (allOffers.length === 0 && reviewInsights.length === 0 && geminiErrorMsg) {
       res.status(geminiStatusCode).json({
         error: `${geminiErrorMsg} \u041F\u043E\u0434\u043E\u0436\u0434\u0438\u0442\u0435 30\u201360 \u0441\u0435\u043A\u0443\u043D\u0434 \u0438\u043B\u0438 \u0432\u0441\u0442\u0430\u0432\u044C\u0442\u0435 \u043F\u0440\u044F\u043C\u043E\u0439 \u0430\u0440\u0442\u0438\u043A\u0443\u043B/\u0441\u0441\u044B\u043B\u043A\u0443 Wildberries (\u043D\u0430\u043F\u0440\u0438\u043C\u0435\u0440: 211695539).`,
@@ -4143,7 +5083,8 @@ app.post("/api/compare", async (req, res) => {
         note: geminiErrorMsg ? "\u043F\u0440\u044F\u043C\u044B\u0435 \u043F\u0430\u0440\u0441\u0435\u0440\u044B (\u043A\u0432\u043E\u0442\u0430 \u0418\u0418 429)" : void 0
       });
     }
-    cacheTtl = geminiSucceededWithData ? 360 : allOffers.length > 0 ? 30 : 0;
+    const distinctStoresCount = new Set(allOffers.map((o) => o.marketplace)).size;
+    cacheTtl = geminiSucceededWithData && distinctStoresCount >= 2 ? 360 : allOffers.length > 0 ? 30 : 0;
   }
   const capturedAt = (/* @__PURE__ */ new Date()).toISOString();
   const bypassSimilarity = directWbSkus.length > 0 || category.id !== "products";

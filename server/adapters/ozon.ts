@@ -7,6 +7,7 @@ import {
   type AdapterFetchContext,
   type AdapterResult,
 } from './base';
+import { fetchWithOptionalProxy } from '../network';
 import type { RawMarketplaceOffer } from '../../shared/types';
 
 function parsePriceRub(raw: string): number {
@@ -150,10 +151,11 @@ export class OzonAdapter extends BaseAdapter {
       };
     }
 
-    const timeoutMs = Math.min(4500, ctx.timeoutMs ?? 4500);
+    const activeProxyUrl = ctx.resolvedProxyUrl ?? null;
+    const timeoutMs = Math.min(5500, ctx.timeoutMs ?? 5500);
     const limit = Math.max(1, Math.min(ctx.limit, 12));
     const searchPath = `/search/?text=${encodeURIComponent(ctx.query.trim())}`;
-    const apiUrl = `https://www.ozon.ru/api/entrypoint-api.bx/page/json/v2?url=${encodeURIComponent(searchPath)}`;
+    let currentUrl = `https://www.ozon.ru/api/entrypoint-api.bx/page/json/v2?url=${encodeURIComponent(searchPath)}`;
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -161,30 +163,71 @@ export class OzonAdapter extends BaseAdapter {
     let responseReceived = false;
     let blockedByAntibot = false;
     let timedOut = false;
+    let usedProxy = false;
     let detail = '';
 
     try {
-      const resp = await fetch(apiUrl, {
-        method: 'GET',
-        signal: controller.signal,
-        redirect: 'follow',
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-          Accept: 'application/json',
-          'Accept-Language': 'ru-RU,ru;q=0.9',
-          Referer: 'https://www.ozon.ru/',
-        },
-      });
+      const cookies = new Map<string, string>();
+      let resp: Response | null = null;
+      let rawText = '';
+      let contentType = '';
+
+      for (let hop = 0; hop < 4; hop += 1) {
+        const cookieHeader = Array.from(cookies.entries())
+          .map(([k, v]) => `${k}=${v}`)
+          .join('; ');
+
+        const fetched = await fetchWithOptionalProxy(
+          currentUrl,
+          {
+            method: 'GET',
+            signal: controller.signal,
+            redirect: 'manual',
+            headers: {
+              'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+              Accept: 'application/json,text/html,*/*',
+              'Accept-Language': 'ru-RU,ru;q=0.9',
+              Referer: 'https://www.ozon.ru/',
+              ...(cookieHeader ? { Cookie: cookieHeader } : {}),
+            },
+          },
+          activeProxyUrl,
+        );
+        resp = fetched.response;
+        if (fetched.proxyUsed) usedProxy = true;
+        responseReceived = true;
+        httpStatus = resp.status;
+        contentType = resp.headers.get('content-type') ?? '';
+
+        const setCookies = typeof resp.headers.getSetCookie === 'function' ? resp.headers.getSetCookie() : [];
+        for (const sc of setCookies) {
+          const pair = sc.split(';')[0];
+          const eq = pair.indexOf('=');
+          if (eq > 0) {
+            cookies.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
+          }
+        }
+
+        rawText = await resp.text();
+        const loc = resp.headers.get('location');
+        if (resp.status >= 300 && resp.status < 400 && loc) {
+          currentUrl = loc.startsWith('http') ? loc : `https://www.ozon.ru${loc.startsWith('/') ? '' : '/'}${loc}`;
+          continue;
+        }
+        break;
+      }
+
       clearTimeout(timer);
-      responseReceived = true;
-      httpStatus = resp.status;
 
-      const contentType = resp.headers.get('content-type') ?? '';
-      const rawText = await resp.text();
-      blockedByAntibot = resp.status === 403 || resp.status === 429 || detectAntibotHtml(rawText, resp.url);
+      const isOzonAntibotJson = /"incidentId"\s*:|"fab_chlg"|"fab_nmk_|complaint\/support/i.test(rawText.slice(0, 2000));
+      blockedByAntibot =
+        httpStatus === 403 ||
+        httpStatus === 429 ||
+        isOzonAntibotJson ||
+        detectAntibotHtml(rawText, resp?.url ?? currentUrl);
 
-      if (resp.ok && contentType.includes('application/json') && !blockedByAntibot) {
+      if (resp && resp.ok && contentType.includes('application/json') && !blockedByAntibot) {
         const json = JSON.parse(rawText) as unknown;
         const offers = parseOzonWidgetOffers(json, limit);
         const latencyMs = Date.now() - started;
@@ -205,7 +248,7 @@ export class OzonAdapter extends BaseAdapter {
                 : 'Ozon API ответил HTTP 200 JSON, но структура выдачи изменилась или товары не найдены.',
             checked_at: checkedAt,
             endpoint_hint: this.endpointHint,
-            proxy_used: false,
+            proxy_used: usedProxy,
             started: true,
             response_received: true,
             blocked_by_antibot: false,
@@ -216,15 +259,17 @@ export class OzonAdapter extends BaseAdapter {
         };
       }
 
+      const incidentMatch = rawText.match(/"incidentId"\s*:\s*"([^"]{6,64})"/);
+      const incidentSuffix = incidentMatch ? ` (${incidentMatch[1]})` : '';
       detail = blockedByAntibot
-        ? `Ozon вернул антибот/ограничение (HTTP ${resp.status}). Используется резервный метапоиск; для прямого сбора нужен локальный Playwright Chromium.`
-        : `Ozon вернул HTTP ${resp.status} (${contentType.split(';')[0] || 'не JSON'}).`;
+        ? `Ozon вернул антибот-защиту (HTTP ${httpStatus ?? 403}${incidentSuffix}). Используется резервный метапоиск; для прямого сбора нужен локальный Playwright Chromium / прокси РФ.`
+        : `Ozon вернул HTTP ${httpStatus ?? 'ERR'} (${contentType.split(';')[0] || 'не JSON'}).`;
     } catch (err) {
       clearTimeout(timer);
       timedOut = err instanceof Error && err.name === 'AbortError';
       detail = timedOut
         ? `Таймаут соединения с ozon.ru (${timeoutMs} мс). Для прямого сбора нужен прокси РФ / Playwright Chromium.`
-        : 'Прямое соединение с ozon.ru недоступно с облачного IP. Используется резервный метапоиск; для прямого composer-api.bx нужен Playwright Chromium.';
+        : `Прямое соединение с ozon.ru прервано (${err instanceof Error ? err.message : 'fetch failed'}). Для прямого composer-api.bx нужен Playwright Chromium.`;
     }
 
     return {
@@ -240,12 +285,12 @@ export class OzonAdapter extends BaseAdapter {
         message: detail,
         checked_at: checkedAt,
         endpoint_hint: this.endpointHint,
-        proxy_used: false,
+        proxy_used: usedProxy,
         started: true,
         response_received: responseReceived,
         blocked_by_antibot: blockedByAntibot,
         timed_out: timedOut,
-        runtime_available: false,
+        runtime_available: !blockedByAntibot && responseReceived,
         error_reason: detail,
       },
     };

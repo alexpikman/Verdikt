@@ -29,6 +29,7 @@ import {
   getDatabaseStats,
   getDbPath,
   getLatestAuditLogs,
+  getNetworkSettings,
   getRecentRuns,
   getRunDetails,
   getSearchSettings,
@@ -39,6 +40,8 @@ import {
   listSources,
   purgeLegacyMockData,
   rescoreRun,
+  saveGithubSyncSettings,
+  saveNetworkSettings,
   saveSearchRun,
   saveSearchSettings,
   saveXraySettings,
@@ -66,7 +69,6 @@ import { executeScheduledTaskById, startCategoryScheduler, stopCategoryScheduler
 import {
   autoStartXrayIfConfigured,
   getGeneratedXrayConfigText,
-  getLocalProxyUrlIfRunning,
   getXraySummary,
   parseVlessUri,
   removeXrayConfigFile,
@@ -74,6 +76,16 @@ import {
   stopXrayProcess,
   testXrayConnection,
 } from './server/xray';
+import {
+  getNetworkSummary,
+  resolveEffectiveProxy,
+  runNetworkProbes,
+} from './server/network';
+import {
+  checkGithubVersionSync,
+  validateGithubBranch,
+  validateGithubRepo,
+} from './server/version';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -293,6 +305,128 @@ app.get('/api/admin/xray/config', (_req, res) => {
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : 'Конфигурация Xray не создана' });
   }
+});
+
+// --- Admin Network Mode (Direct vs Proxy) & Live Diagnostic Test Probes ---
+const networkModeSchema = z.object({
+  mode: z.enum(['direct', 'proxy']),
+});
+
+const networkTestSchema = z.object({
+  mode: z.enum(['current', 'direct', 'proxy']).optional().default('current'),
+  probes: z
+    .array(
+      z.enum([
+        'egress_ip',
+        'wb_search',
+        'wb_sku',
+        'ozon_search',
+        'yandex_market',
+        'otzovik',
+        'dns',
+        'mvideo',
+        'citilink',
+      ]),
+    )
+    .min(1)
+    .max(9),
+  query: z.string().trim().min(2).max(120).optional().default('наушники'),
+  wb_sku: z.string().trim().max(20).optional().default('211695539'),
+});
+
+app.get('/api/admin/network', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ network: getNetworkSummary() });
+});
+
+app.put('/api/admin/network', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const parsed = networkModeSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Выберите режим: direct или proxy' });
+    return;
+  }
+  saveNetworkSettings(parsed.data.mode);
+  res.json({ network: getNetworkSummary() });
+});
+
+app.post('/api/admin/network/test', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const parsed = networkTestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Некорректные параметры тестирования', details: parsed.error.flatten() });
+    return;
+  }
+  const savedSettings = getSearchSettings();
+  try {
+    const outcome = await runNetworkProbes(
+      {
+        mode: parsed.data.mode,
+        probes: parsed.data.probes,
+        query: parsed.data.query,
+        wbSku: parsed.data.wb_sku,
+        dest: savedSettings.dest,
+      },
+      {
+        wb: wbAdapter,
+        ozon: ozonAdapter,
+        ym: ymAdapter,
+        dns: dnsAdapter,
+        mvideo: mvideoAdapter,
+        citilink: citilinkAdapter,
+        otzovik: searchOtzovikReviews,
+      },
+    );
+    res.json({
+      mode_requested: parsed.data.mode,
+      route_source: outcome.route.source,
+      proxy_target_masked: outcome.route.masked,
+      warning: outcome.route.warning,
+      results: outcome.results,
+      network: getNetworkSummary(),
+    });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Ошибка выполнения тестовых проверок' });
+  }
+});
+
+// --- Admin GitHub Version Currency & Sync Status ---
+const versionConfigSchema = z.object({
+  repo: z.string().trim().min(3).max(200),
+  branch: z.string().trim().min(1).max(120).optional().default('main'),
+});
+
+app.get('/api/admin/version', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const force = req.query.force === '1' || req.query.force === 'true';
+  try {
+    const status = await checkGithubVersionSync({ force });
+    res.json({ version: status });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Ошибка проверки версии на GitHub' });
+  }
+});
+
+app.put('/api/admin/version', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const parsed = versionConfigSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Укажите репозиторий в формате owner/repo' });
+    return;
+  }
+  const cleanRepo = validateGithubRepo(parsed.data.repo);
+  const cleanBranch = validateGithubBranch(parsed.data.branch);
+  if (!cleanRepo) {
+    res.status(400).json({ error: 'Некорректное имя репозитория (ожидается owner/repo)' });
+    return;
+  }
+  if (!cleanBranch) {
+    res.status(400).json({ error: 'Некорректное имя ветки GitHub' });
+    return;
+  }
+  saveGithubSyncSettings({ repo: cleanRepo, branch: cleanBranch });
+  const status = await checkGithubVersionSync({ force: true, repo: cleanRepo, branch: cleanBranch });
+  res.json({ version: status });
 });
 
 // --- Admin Live Store Audit, DB Deployment Stats & Periodic Parsing Scheduler ---
@@ -748,7 +882,9 @@ app.post('/api/compare', async (req, res) => {
 
   const enabledSources = listSources(category.id).filter((s) => s.enabled);
   const cityLabel = findRegionByDest(input.dest)?.city ?? `Россия (dest ${input.dest})`;
-  const internalProxyUrl = getLocalProxyUrlIfRunning() ?? undefined;
+  const effectiveRoute = resolveEffectiveProxy();
+  const networkMode = getNetworkSettings().mode;
+  const internalProxyUrl = effectiveRoute.source === 'xray' ? (effectiveRoute.proxyUrl ?? undefined) : undefined;
 
   const isDomainEnabled = (needle: string) =>
     enabledSources.some((s) => s.domain.toLowerCase().includes(needle.toLowerCase()));
@@ -773,8 +909,10 @@ app.post('/api/compare', async (req, res) => {
       query: input.query,
       limit: input.limit,
       dest: input.dest,
-      proxyUrl: process.env.SCRAPER_PROXY_URL,
+      proxyUrl: networkMode === 'proxy' ? process.env.SCRAPER_PROXY_URL : undefined,
       internalProxyUrl,
+      resolvedProxyUrl: effectiveRoute.proxyUrl,
+      proxySource: effectiveRoute.source,
       timeoutMs: 6500,
     });
     allOffers = deduplicateOffers(wbResult.offers);
@@ -826,7 +964,7 @@ app.post('/api/compare', async (req, res) => {
     const parallelTasks: Array<Promise<void>> = [];
 
     const runDirectOfferAdapter = (
-      adapter: { search: (ctx: { query: string; limit: number; dest: number; proxyUrl?: string; internalProxyUrl?: string; timeoutMs?: number }) => Promise<{ offers: RawMarketplaceOffer[]; status: AdapterStatus }> },
+      adapter: { search: (ctx: { query: string; limit: number; dest: number; proxyUrl?: string; internalProxyUrl?: string; resolvedProxyUrl?: string | null; proxySource?: 'xray' | 'env' | 'none'; timeoutMs?: number }) => Promise<{ offers: RawMarketplaceOffer[]; status: AdapterStatus }> },
       timeoutMs: number,
       perAdapterLimit: number,
     ) => {
@@ -836,8 +974,10 @@ app.post('/api/compare', async (req, res) => {
             query: input.query,
             limit: perAdapterLimit,
             dest: input.dest,
-            proxyUrl: process.env.SCRAPER_PROXY_URL,
+            proxyUrl: networkMode === 'proxy' ? process.env.SCRAPER_PROXY_URL : undefined,
             internalProxyUrl,
+            resolvedProxyUrl: effectiveRoute.proxyUrl,
+            proxySource: effectiveRoute.source,
             timeoutMs,
           });
           directOffersBucket.push(...result.offers);
@@ -869,7 +1009,7 @@ app.post('/api/compare', async (req, res) => {
     if (isDomainEnabled('otzovik')) {
       parallelTasks.push(
         (async () => {
-          const otz = await searchOtzovikReviews(input.query, 5, 5500);
+          const otz = await searchOtzovikReviews(input.query, 5, 5500, effectiveRoute.proxyUrl);
           reviewInsights.push(...otz.insights);
           groundedSources.push(...otz.insights.map((r) => ({ url: r.url, title: r.source_name })));
           adapterStatuses.push({ ...otz.status, enabled_in_registry: true });

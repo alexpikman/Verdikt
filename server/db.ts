@@ -1387,3 +1387,79 @@ export function checkpointDatabase(): DbStats {
   return getDatabaseStats();
 }
 
+export interface StoredNetworkSettings {
+  mode: 'direct' | 'proxy';
+  updated_at: string;
+}
+
+export function getNetworkSettings(): StoredNetworkSettings {
+  const row = db
+    .prepare('SELECT value_json, updated_at FROM app_settings WHERE key = ?')
+    .get('network_mode') as { value_json: string; updated_at: string } | undefined;
+  if (!row) {
+    // Default to proxy only if Xray or SCRAPER_PROXY_URL is explicitly configured; otherwise direct
+    const envProxy = Boolean(process.env.SCRAPER_PROXY_URL?.trim());
+    const xrayRow = getXraySettings();
+    const defaultMode: 'direct' | 'proxy' = envProxy || (xrayRow && xrayRow.enabled) ? 'proxy' : 'direct';
+    return { mode: defaultMode, updated_at: '' };
+  }
+  try {
+    const parsed = JSON.parse(row.value_json) as { mode?: unknown };
+    return {
+      mode: parsed.mode === 'proxy' ? 'proxy' : 'direct',
+      updated_at: String(row.updated_at),
+    };
+  } catch {
+    return { mode: 'direct', updated_at: '' };
+  }
+}
+
+export function saveNetworkSettings(mode: 'direct' | 'proxy'): StoredNetworkSettings {
+  const updatedAt = new Date().toISOString();
+  const payload: StoredNetworkSettings = { mode: mode === 'proxy' ? 'proxy' : 'direct', updated_at: updatedAt };
+  db.prepare(
+    'INSERT INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at',
+  ).run('network_mode', JSON.stringify(payload), updatedAt);
+  return payload;
+}
+
+export interface StoredGithubSyncSettings {
+  repo: string;
+  branch: string;
+  updated_at: string;
+}
+
+const DEFAULT_GITHUB_REPO = process.env.GITHUB_REPO?.trim() || 'alexpikman/Verdikt';
+const DEFAULT_GITHUB_BRANCH = process.env.GITHUB_BRANCH?.trim() || 'main';
+
+export function getGithubSyncSettings(): StoredGithubSyncSettings {
+  const row = db
+    .prepare('SELECT value_json, updated_at FROM app_settings WHERE key = ?')
+    .get('github_sync') as { value_json: string; updated_at: string } | undefined;
+  if (!row) {
+    return { repo: DEFAULT_GITHUB_REPO, branch: DEFAULT_GITHUB_BRANCH, updated_at: '' };
+  }
+  try {
+    const parsed = JSON.parse(row.value_json) as { repo?: unknown; branch?: unknown };
+    return {
+      repo: typeof parsed.repo === 'string' && parsed.repo.trim() ? parsed.repo.trim() : DEFAULT_GITHUB_REPO,
+      branch: typeof parsed.branch === 'string' && parsed.branch.trim() ? parsed.branch.trim() : DEFAULT_GITHUB_BRANCH,
+      updated_at: String(row.updated_at),
+    };
+  } catch {
+    return { repo: DEFAULT_GITHUB_REPO, branch: DEFAULT_GITHUB_BRANCH, updated_at: '' };
+  }
+}
+
+export function saveGithubSyncSettings(input: { repo: string; branch: string }): StoredGithubSyncSettings {
+  const updatedAt = new Date().toISOString();
+  const payload: StoredGithubSyncSettings = {
+    repo: input.repo.trim(),
+    branch: input.branch.trim(),
+    updated_at: updatedAt,
+  };
+  db.prepare(
+    'INSERT INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at',
+  ).run('github_sync', JSON.stringify(payload), updatedAt);
+  return payload;
+}
