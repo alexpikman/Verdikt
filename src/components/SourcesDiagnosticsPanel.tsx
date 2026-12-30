@@ -46,35 +46,35 @@ export function SourcesDiagnosticsPanel({
   return (
     <section
       aria-label="Диагностика источников"
-      className="rounded-xl border border-[#DCE2EC] dark:border-[#222C3A] bg-white dark:bg-[#121821] overflow-hidden"
+      className="rounded-xl border border-[#E5E7EB] dark:border-[#222C3A] bg-white dark:bg-[#121821] overflow-hidden"
     >
       <button
         type="button"
         onClick={() => setExpanded((prev) => !prev)}
-        className="w-full px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-left hover:bg-[#F8FAFC] dark:hover:bg-[#161E29] transition-colors"
+        className="w-full px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-left hover:bg-[#F8F9FB] dark:hover:bg-[#161E29] transition-colors cursor-pointer"
       >
         <div className="flex flex-wrap items-center gap-3">
           <Activity className="w-4 h-4 text-[#005BFF] dark:text-[#60A5FA] shrink-0" />
           <span className="text-xs font-bold text-[#111827] dark:text-[#E8EDF3]">
-            Диагностика источников ({statuses.length})
+            Источники ({statuses.length})
           </span>
-          <span className="text-[11px] font-mono-num text-[#4B5563] dark:text-[#9AA6B8]">
+          <span className="text-[11px] font-mono-num text-[#64748B] dark:text-[#9AA6B8]">
             Площадок в выдаче: {distinctMarketplacesCount} · Офферов: {offersCount} · Прямых ОК: {directOkCount}
             {blockedCount > 0 ? ` · Антибот/лимит: ${blockedCount}` : ''}
           </span>
         </div>
 
         <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#005BFF] dark:text-[#60A5FA]">
-          <span>{expanded ? 'Скрыть детали' : hasAnyFailure ? 'Почему часть площадок не ответила' : 'Показать детали'}</span>
+          <span>{expanded ? 'Скрыть детали' : hasAnyFailure ? 'Статус площадок' : 'Подробнее'}</span>
           {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
         </span>
       </button>
 
       {expanded && (
-        <div className="border-t border-[#E3E7EE] dark:border-[#222C3A] overflow-x-auto">
+        <div className="border-t border-[#E5E7EB] dark:border-[#222C3A] overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-[#F8FAFC] dark:bg-[#0E141C] text-[11px] font-semibold text-[#5B6472] dark:text-[#8A96A8] border-b border-[#E3E7EE] dark:border-[#222C3A]">
+              <tr className="bg-[#F8F9FB] dark:bg-[#0E141C] text-[11px] font-semibold text-[#64748B] dark:text-[#8A96A8] border-b border-[#E5E7EB] dark:border-[#222C3A]">
                 <th className="py-2 px-3">Источник</th>
                 <th className="py-2 px-3">Статус</th>
                 <th className="py-2 px-3 text-right">Офферов</th>

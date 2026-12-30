@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Award,
+  ArrowUpRight,
+  BarChart3,
   CheckCircle2,
-  Clock,
+  Loader2,
+  LockKeyhole,
   Moon,
-  RefreshCw,
   Search,
   ShieldAlert,
-  Star,
-  LockKeyhole,
+  ShieldCheck,
+  Store,
   Sun,
-  Tag,
+  X,
 } from 'lucide-react';
 import type {
   AdapterStatus,
@@ -25,7 +26,8 @@ import type {
   SourceRecord,
   VerdictSummary,
 } from '../shared/types';
-import { ComparisonTable, type SortKey } from './components/ComparisonTable';
+import { ComparisonTable, type SortKey, type ViewMode } from './components/ComparisonTable';
+import { MarketplaceLogo } from './components/MarketplaceLogo';
 import { PriceHistoryChart } from './components/PriceHistoryChart';
 import { ReviewIntelligence } from './components/ReviewIntelligence';
 import { RunsHistoryView } from './components/RunsHistoryView';
@@ -36,9 +38,10 @@ type ActiveTab = 'compare' | 'history';
 
 const CATEGORY_EXAMPLES: Record<string, string[]> = {
   products: [
-    'беспроводная клавиатура с бесшумным нажатием',
-    'наушники с шумоподавлением до 15000',
-    '211695539, 208857845',
+    'iPhone 16 128GB',
+    'беспроводные наушники с шумоподавлением',
+    'кофеварка рожковая',
+    '211695539',
   ],
   services: ['ремонт стиральной машины на дому', 'генеральная уборка квартиры'],
   real_estate: ['аренда 1-к квартиры рядом с метро', 'новостройка 2 комнаты'],
@@ -47,6 +50,14 @@ const CATEGORY_EXAMPLES: Record<string, string[]> = {
   restaurants: ['итальянский ресторан с пастой', 'уютная кофейня с завтраками'],
 };
 
+const CATEGORY_PLACEHOLDERS: Record<string, string> = {
+  products: 'Название товара, модель или артикул Wildberries...',
+  services: 'Какую услугу или мастера вы ищете...',
+  real_estate: 'Город, район, количество комнат или тип жилья...',
+  jobs: 'Должность, стек или формат работы...',
+  furniture: 'Тип мебели, размер или материал...',
+  restaurants: 'Кухня, название места или район...',
+};
 
 export default function App() {
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -58,6 +69,8 @@ export default function App() {
   });
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('compare');
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const historySectionRef = useRef<HTMLDivElement | null>(null);
 
   // Registry loaded dynamically from SQLite (managed in Admin Layer)
   const [categories, setCategories] = useState<CategoryRecord[]>([]);
@@ -79,11 +92,13 @@ export default function App() {
   const [loadingCompare, setLoadingCompare] = useState<boolean>(false);
   const [apiError, setApiError] = useState<string | null>(null);
 
-  // Table filter & sort state
+  // Table filter, sort & view state
   const [sortKey, setSortKey] = useState<SortKey>('score');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [tableFilterMp, setTableFilterMp] = useState<'all' | MarketplaceId>('all');
   const [tableSearch, setTableSearch] = useState<string>('');
+  const [onlyWithPrice, setOnlyWithPrice] = useState<boolean>(false);
+  const [viewMode, setViewMode] = useState<ViewMode>('table');
 
   // History chart state
   const [selectedHistoryKey, setSelectedHistoryKey] = useState<string | null>(null);
@@ -122,6 +137,20 @@ export default function App() {
     }
   }, [adapterStatuses]);
 
+  // Quick focus search input on "/" key when not typing in an input
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (activeTab !== 'compare') return;
+      e.preventDefault();
+      searchInputRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeTab]);
+
   const refreshRegistry = useCallback(async () => {
     try {
       const [cRes, sRes] = await Promise.all([fetch('/api/categories'), fetch('/api/sources')]);
@@ -129,7 +158,11 @@ export default function App() {
         const cData = (await cRes.json()) as { categories?: CategoryRecord[] };
         const enabledCategories = cData.categories ?? [];
         setCategories(enabledCategories);
-        setActiveCategoryId((current) => enabledCategories.some((category) => category.id === current) ? current : enabledCategories[0]?.id ?? '');
+        setActiveCategoryId((current) =>
+          enabledCategories.some((category) => category.id === current)
+            ? current
+            : enabledCategories[0]?.id ?? '',
+        );
       }
       if (sRes.ok) {
         const sData = (await sRes.json()) as { sources?: SourceRecord[] };
@@ -156,11 +189,16 @@ export default function App() {
     }
   }, []);
 
-  const openSkuHistory = useCallback(async (offer: ProductOffer) => {
+  const openSkuHistory = useCallback(async (offer: ProductOffer, shouldScroll = false) => {
     const key = `${offer.marketplace}:${offer.sku}`;
     setSelectedHistoryKey(key);
     setHistoryLoading(true);
     setHistoryError(null);
+    if (shouldScroll) {
+      window.setTimeout(() => {
+        historySectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 60);
+    }
     try {
       const res = await fetch(
         `/api/history/${encodeURIComponent(offer.marketplace)}/${encodeURIComponent(offer.sku)}`,
@@ -181,6 +219,9 @@ export default function App() {
     async (runId: number, switchToCompare = true) => {
       setLoadingCompare(true);
       setApiError(null);
+      setTableFilterMp('all');
+      setTableSearch('');
+      setOnlyWithPrice(false);
       try {
         const res = await fetch(`/api/runs/${runId}`);
         if (!res.ok) {
@@ -191,7 +232,11 @@ export default function App() {
         setCurrentRunId(data.run_id);
         setActiveQueryLabel(data.query);
         setQuery(data.query);
-        setActiveCategoryId((current) => categories.some((category) => category.id === data.category_id) ? data.category_id : current || categories[0]?.id || '');
+        setActiveCategoryId((current) =>
+          categories.some((category) => category.id === data.category_id)
+            ? data.category_id
+            : current || categories[0]?.id || '',
+        );
         setOffers(data.offers);
         setVerdict(data.verdict ?? null);
         setReviewInsights(data.review_insights ?? []);
@@ -219,13 +264,16 @@ export default function App() {
         return;
       }
       if (targetQuery.length < 2) {
-        setApiError('Введите название товара или артикул Wildberries');
+        setApiError('Введите название товара, услуги или артикул Wildberries');
+        searchInputRef.current?.focus();
         return;
       }
 
       setLoadingCompare(true);
       setApiError(null);
       setTableFilterMp('all');
+      setTableSearch('');
+      setOnlyWithPrice(false);
       try {
         const res = await fetch('/api/compare', {
           method: 'POST',
@@ -253,7 +301,7 @@ export default function App() {
         setAdapterStatuses(data.adapter_statuses ?? []);
         void fetchRuns();
         if (data.offers.length > 0) {
-          void openSkuHistory(data.offers[0]);
+          void openSkuHistory(data.offers[0], false);
         } else {
           setSelectedHistoryKey(null);
           setHistoryData(null);
@@ -274,7 +322,7 @@ export default function App() {
       if (loadedRuns && loadedRuns.length > 0) {
         const loadedOffers = await openRunById(loadedRuns[0].id, false);
         if (loadedOffers && loadedOffers.length > 0) {
-          void openSkuHistory(loadedOffers[0]);
+          void openSkuHistory(loadedOffers[0], false);
         }
       }
     })();
@@ -290,10 +338,22 @@ export default function App() {
     }
   };
 
+  const handleQuickSort = (key: SortKey) => {
+    setSortKey(key);
+    setSortDir(key === 'price' || key === 'delivery_hours' ? 'asc' : 'desc');
+  };
+
+  const handleResetFilters = () => {
+    setTableFilterMp('all');
+    setTableSearch('');
+    setOnlyWithPrice(false);
+  };
+
   const filteredAndSortedOffers = useMemo(() => {
     const q = tableSearch.trim().toLowerCase();
     const filtered = offers.filter((offer) => {
       if (tableFilterMp !== 'all' && offer.marketplace !== tableFilterMp) return false;
+      if (onlyWithPrice && !(offer.price > 0)) return false;
       if (!q) return true;
       return (
         offer.title.toLowerCase().includes(q) ||
@@ -311,7 +371,7 @@ export default function App() {
       }
       return (a[sortKey] - b[sortKey]) * mult;
     });
-  }, [offers, sortDir, sortKey, tableFilterMp, tableSearch]);
+  }, [offers, onlyWithPrice, sortDir, sortKey, tableFilterMp, tableSearch]);
 
   const leaders = useMemo(() => {
     if (offers.length === 0) return { cheapest: null, fastest: null, bestRated: null, topScore: null };
@@ -329,31 +389,47 @@ export default function App() {
     () => sources.filter((s) => s.category_id === activeCategoryId && s.enabled),
     [sources, activeCategoryId],
   );
+
   const distinctMarketplacesCount = useMemo(
     () => new Set(offers.map((o) => o.marketplace)).size,
     [offers],
   );
+
+  const hasResultsContext =
+    loadingCompare || offers.length > 0 || Boolean(verdict) || reviewInsights.length > 0 || adapterStatuses.length > 0;
+
   const examples = CATEGORY_EXAMPLES[activeCategoryId] ?? [];
+  const inputPlaceholder =
+    CATEGORY_PLACEHOLDERS[activeCategoryId] ?? 'Введите запрос для сравнения по площадкам...';
+
+  const handleGoHome = () => {
+    setActiveTab('compare');
+    setOffers([]);
+    setVerdict(null);
+    setReviewInsights([]);
+    setGroundedSources([]);
+    setAdapterStatuses([]);
+    setActiveQueryLabel('');
+    setCurrentRunId(null);
+    setSelectedHistoryKey(null);
+    setHistoryData(null);
+    setApiError(null);
+    handleResetFilters();
+    window.setTimeout(() => searchInputRef.current?.focus(), 40);
+  };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F4F6FA] dark:bg-[#0B0F14] text-[#111827] dark:text-[#E8EDF3]">
-      {/* Strict 3-zone header: Brand — Nav Tabs — Theme Switch */}
-      <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#0E141C]/95 backdrop-blur border-b border-[#E3E7EE] dark:border-[#222C3A]">
-        <div className="max-w-[1380px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+    <div className="min-h-screen flex flex-col bg-[#F6F7F9] dark:bg-[#0B0F14] text-[#111827] dark:text-[#E8EDF3]">
+      {/* Strict 3-zone header: Wordmark — Nav — Theme toggle */}
+      <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#0E141C]/95 backdrop-blur border-b border-[#E5E7EB] dark:border-[#222C3A]">
+        <div className="max-w-[1320px] mx-auto px-4 sm:px-6 h-15 flex items-center justify-between gap-6">
           <button
             type="button"
-            onClick={() => setActiveTab('compare')}
-            className="inline-flex items-center gap-2.5 text-lg font-extrabold tracking-tight text-[#111827] dark:text-[#E8EDF3] whitespace-nowrap shrink-0"
+            onClick={handleGoHome}
+            className="inline-flex items-center gap-2.5 text-[17px] font-extrabold tracking-tight text-[#111827] dark:text-[#E8EDF3] whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
-              <defs>
-                <linearGradient id="verdiktMark" x1="0" y1="0" x2="28" y2="28" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#CB11AB" />
-                  <stop offset="50%" stopColor="#005BFF" />
-                  <stop offset="100%" stopColor="#16A34A" />
-                </linearGradient>
-              </defs>
-              <rect width="28" height="28" rx="8" fill="url(#verdiktMark)" />
+            <svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+              <rect width="28" height="28" rx="7" fill="#005BFF" />
               <path
                 d="M7.5 9.5L14 20L20.5 8.5"
                 stroke="#FFFFFF"
@@ -365,7 +441,7 @@ export default function App() {
             <span>Verdikt</span>
           </button>
 
-          <nav aria-label="Основная навигация" className="hidden md:flex items-center gap-7 text-sm font-semibold">
+          <nav aria-label="Основная навигация" className="flex items-center gap-6 sm:gap-8 text-sm font-semibold h-full">
             {(
               [
                 ['compare', 'Поиск'],
@@ -379,10 +455,10 @@ export default function App() {
                   setActiveTab(tab);
                   if (tab === 'history') void fetchRuns();
                 }}
-                className={`py-5 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                className={`h-full inline-flex items-center border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   activeTab === tab
-                    ? 'border-[#005BFF] dark:border-[#60A5FA] text-[#111827] dark:text-[#E8EDF3]'
-                    : 'border-transparent text-[#5B6472] dark:text-[#8A96A8] hover:text-[#111827] dark:hover:text-[#E8EDF3]'
+                    ? 'border-[#005BFF] dark:border-[#3B82F6] text-[#111827] dark:text-[#E8EDF3]'
+                    : 'border-transparent text-[#64748B] dark:text-[#8A96A8] hover:text-[#111827] dark:hover:text-[#E8EDF3]'
                 }`}
               >
                 {label}
@@ -395,111 +471,132 @@ export default function App() {
               type="button"
               onClick={() => setDarkMode((prev) => !prev)}
               aria-label={darkMode ? 'Включить светлую тему' : 'Включить тёмную тему'}
-              className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-semibold text-[#111827] dark:text-[#E8EDF3] border border-[#D5DCE6] dark:border-[#2B3748] rounded-lg hover:bg-[#F1F4F8] dark:hover:bg-[#1A2330] transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-[#374151] dark:text-[#CBD5E1] border border-[#E5E7EB] dark:border-[#2B3748] rounded-lg hover:bg-[#F3F4F6] dark:hover:bg-[#1A2330] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {darkMode ? <Sun className="w-3.5 h-3.5 text-[#FBBF24]" /> : <Moon className="w-3.5 h-3.5 text-[#005BFF]" />}
+              {darkMode ? (
+                <Sun className="w-3.5 h-3.5 text-[#FBBF24]" />
+              ) : (
+                <Moon className="w-3.5 h-3.5 text-[#475569]" />
+              )}
               <span className="hidden sm:inline">{darkMode ? 'Светлая' : 'Тёмная'}</span>
             </button>
           </div>
         </div>
-
-        <div className="md:hidden border-t border-[#E3E7EE] dark:border-[#222C3A] overflow-x-auto">
-          <div className="flex items-center px-4 gap-5 text-xs font-semibold">
-            {(
-              [
-                ['compare', 'Поиск'],
-                ['history', 'История'],
-              ] as const
-            ).map(([tab, label]) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => {
-                  setActiveTab(tab);
-                  if (tab === 'history') void fetchRuns();
-                }}
-                className={`py-2.5 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
-                  activeTab === tab
-                    ? 'border-[#005BFF] dark:border-[#60A5FA] text-[#111827] dark:text-[#E8EDF3]'
-                    : 'border-transparent text-[#5B6472] dark:text-[#8A96A8]'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
       </header>
 
-      <main className="flex-1 max-w-[1380px] w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+      <main className="flex-1 max-w-[1320px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
         {activeTab === 'compare' && (
-          <>
-            {/* Vibrant User Layer Hero */}
-            <section className="rounded-2xl border border-[#DCE2EC] dark:border-[#222C3A] bg-gradient-to-br from-[#CB11AB]/[0.08] via-white to-[#005BFF]/[0.09] dark:from-[#CB11AB]/[0.18] dark:via-[#121821] dark:to-[#005BFF]/[0.20] p-5 sm:p-6 shadow-xs space-y-4">
-              <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
-                <div>
-                  <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#111827] dark:text-[#E8EDF3]">
-                    Где лучше и дешевле — честный разбор
+          <div className={hasResultsContext ? 'space-y-6' : 'py-6 sm:py-14 space-y-12'}>
+            {/* Search Hero — Spacious when empty, compact when results are active */}
+            <section
+              aria-label="Поиск по площадкам"
+              className={
+                hasResultsContext
+                  ? 'bg-white dark:bg-[#121821] border border-[#E5E7EB] dark:border-[#222C3A] rounded-2xl p-4 sm:p-5 space-y-3.5'
+                  : 'max-w-3xl mx-auto text-center space-y-6'
+              }
+            >
+              {!hasResultsContext && (
+                <div className="space-y-3">
+                  <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-[#111827] dark:text-[#E8EDF3] leading-[1.08]">
+                    Где лучше и дешевле — за один поиск
                   </h1>
-                  <p className="mt-1 text-xs sm:text-sm text-[#4B5563] dark:text-[#9AA6B8]">
-                    Ищем реальные цены, сроки, рейтинги и отзывы с отзовиков по всем подключённым площадкам, отсеивая накрутку.
+                  <p className="text-sm sm:text-base text-[#5B6472] dark:text-[#94A3B8] max-w-xl mx-auto leading-relaxed">
+                    Сравниваем реальные цены, сроки доставки, рейтинги и независимые отзывы по всем подключённым площадкам.
                   </p>
                 </div>
+              )}
 
-              </div>
+              {/* Category selector */}
+              {categories.length > 0 ? (
+                <div
+                  className={`flex items-center gap-1 overflow-x-auto pb-0.5 ${
+                    hasResultsContext ? 'justify-start' : 'justify-center'
+                  }`}
+                >
+                  {categories.map((cat) => {
+                    const active = cat.id === activeCategoryId;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setActiveCategoryId(cat.id)}
+                        className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          active
+                            ? 'bg-[#111827] text-white dark:bg-[#E8EDF3] dark:text-[#0B0F14]'
+                            : 'text-[#5B6472] dark:text-[#94A3B8] hover:text-[#111827] dark:hover:text-[#E8EDF3] hover:bg-[#ECEFF3] dark:hover:bg-[#1A2330]'
+                        }`}
+                      >
+                        {cat.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                  Категории пока скрыты. Администратор может включить их в реестре.
+                </p>
+              )}
 
-              {/* Dynamic Vertical / Category Switcher from Admin Registry */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                {categories.map((cat) => {
-                  const active = cat.id === activeCategoryId;
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setActiveCategoryId(cat.id)}
-                      className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg border transition-all whitespace-nowrap ${
-                        active
-                          ? 'bg-[#111827] text-white border-[#111827] dark:bg-white dark:text-[#0B0F14] dark:border-white shadow-sm'
-                          : 'bg-white/80 dark:bg-[#0E141C]/80 border-[#CBD5E1] dark:border-[#2B3748] text-[#374151] dark:text-[#CBD5E1] hover:border-[#005BFF]'
-                      }`}
-                    >
-                      {cat.name}
-                    </button>
-                  );
-                })}
-                {categories.length === 0 && <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">Категории пока скрыты. Администратор может включить их в реестре.</p>}
-              </div>
-
+              {/* Unified modern search bar */}
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
                   void runSearch();
                 }}
-                className="flex flex-col sm:flex-row gap-3"
+                className="relative flex items-center bg-white dark:bg-[#0E141C] border border-[#D1D5DB] dark:border-[#2B3748] rounded-xl focus-within:border-[#005BFF] dark:focus-within:border-[#3B82F6] focus-within:ring-4 focus-within:ring-[#005BFF]/10 transition-all shadow-xs"
               >
-                <div className="relative flex-1 min-w-0">
-                  <Search className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Например: беспроводная клавиатура, наушники с шумоподавлением, артикул Wildberries"
-                    className="w-full h-12 pl-10 pr-4 text-sm bg-white dark:bg-[#0E141C] border border-[#CBD5E1] dark:border-[#2B3748] rounded-xl text-[#111827] dark:text-[#E8EDF3] placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#005BFF]/30 shadow-xs"
-                  />
-                </div>
+                <Search className="w-5 h-5 text-[#94A3B8] ml-4 shrink-0 pointer-events-none" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={inputPlaceholder}
+                  aria-label="Поисковый запрос"
+                  className={`flex-1 min-w-0 bg-transparent px-3 text-sm sm:text-[15px] text-[#111827] dark:text-[#E8EDF3] placeholder:text-[#94A3B8] focus:outline-none ${
+                    hasResultsContext ? 'h-12' : 'h-14'
+                  }`}
+                />
+                {query.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuery('');
+                      searchInputRef.current?.focus();
+                    }}
+                    aria-label="Очистить запрос"
+                    className="p-2 mr-1 text-[#94A3B8] hover:text-[#374151] dark:hover:text-[#E8EDF3] rounded-lg transition-colors cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
                 <button
                   type="submit"
                   disabled={loadingCompare || categories.length === 0}
-                  className="h-12 px-7 text-sm font-bold text-white bg-gradient-to-r from-[#CB11AB] via-[#6D28D9] to-[#005BFF] hover:opacity-95 disabled:opacity-60 rounded-xl transition-opacity whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-2 shadow-sm"
+                  className={`mr-1.5 px-5 sm:px-6 text-sm font-bold text-white bg-[#005BFF] hover:bg-[#004CE0] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-2 cursor-pointer ${
+                    hasResultsContext ? 'h-9' : 'h-11'
+                  }`}
                 >
-                  <RefreshCw className={`w-4 h-4 ${loadingCompare ? 'animate-spin' : ''}`} />
-                  <span>{loadingCompare ? 'Ищем и проверяем...' : 'Найти лучшее'}</span>
+                  {loadingCompare ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span className="hidden sm:inline">Поиск...</span>
+                    </>
+                  ) : (
+                    <span>Найти</span>
+                  )}
                 </button>
               </form>
 
-              <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs text-[#4B5563] dark:text-[#9AA6B8]">
+              {/* Examples row + subtle active source count */}
+              <div
+                className={`flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[#64748B] dark:text-[#8A96A8] ${
+                  hasResultsContext ? 'justify-between' : 'justify-center'
+                }`}
+              >
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  {examples.length > 0 && <span>Примеры:</span>}
+                  {examples.length > 0 && <span>Например:</span>}
                   {examples.map((ex) => (
                     <button
                       key={ex}
@@ -508,19 +605,90 @@ export default function App() {
                         setQuery(ex);
                         void runSearch(ex);
                       }}
-                      className="font-semibold text-[#005BFF] dark:text-[#60A5FA] hover:underline underline-offset-4"
+                      className="font-medium text-[#374151] dark:text-[#CBD5E1] hover:text-[#005BFF] dark:hover:text-[#60A5FA] underline decoration-[#D1D5DB] dark:decoration-[#334155] hover:decoration-[#005BFF] underline-offset-4 transition-colors cursor-pointer"
                     >
                       {ex}
                     </button>
                   ))}
                 </div>
-                <div className="font-mono-num">
-                  Активных источников: {activeCategorySources.length}
-                </div>
+                {hasResultsContext && activeCategorySources.length > 0 && (
+                  <span className="font-mono-num text-[11px]">
+                    Источников в категории: {activeCategorySources.length}
+                  </span>
+                )}
               </div>
 
-
+              {/* Connected marketplaces strip on empty landing */}
+              {!hasResultsContext && activeCategorySources.length > 0 && (
+                <div className="pt-4 border-t border-[#E5E7EB] dark:border-[#222C3A] space-y-3">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-[#64748B] dark:text-[#8A96A8]">
+                    Ищем одновременно на {activeCategorySources.length} площадках
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-3">
+                    {activeCategorySources.slice(0, 8).map((src) => {
+                      const d = `${src.domain} ${src.name}`.toLowerCase();
+                      const mpKey =
+                        d.includes('wildberries') ? 'wildberries'
+                          : d.includes('ozon') ? 'ozon'
+                            : d.includes('market.yandex') || d.includes('яндекс маркет') ? 'yandex_market'
+                              : d.includes('dns-shop') || d.includes('dns') ? 'dns'
+                                : d.includes('mvideo') || d.includes('м.видео') ? 'mvideo'
+                                  : d.includes('citilink') || d.includes('ситилинк') ? 'citilink'
+                                    : src.domain || src.name;
+                      return (
+                        <MarketplaceLogo
+                          key={src.id}
+                          marketplace={mpKey}
+                          platformName={src.name}
+                          brandColor={src.brand_color}
+                        />
+                      );
+                    })}
+                    {activeCategorySources.length > 8 && (
+                      <span className="text-xs font-medium text-[#64748B] dark:text-[#8A96A8]">
+                        и ещё {activeCategorySources.length - 8}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
             </section>
+
+            {/* Empty-state clean unboxed value highlights */}
+            {!hasResultsContext && (
+              <section
+                aria-label="Как работает Verdikt"
+                className="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-8 pt-4"
+              >
+                <div className="space-y-2">
+                  <Store className="w-5 h-5 text-[#005BFF] dark:text-[#60A5FA]" />
+                  <h2 className="text-sm font-bold text-[#111827] dark:text-[#E8EDF3]">
+                    Поиск по всем площадкам
+                  </h2>
+                  <p className="text-xs leading-relaxed text-[#5B6472] dark:text-[#94A3B8]">
+                    Wildberries, Ozon, Яндекс Маркет, DNS, М.Видео, Ситилинк и другие магазины в одном окне сравнения.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <BarChart3 className="w-5 h-5 text-[#005BFF] dark:text-[#60A5FA]" />
+                  <h2 className="text-sm font-bold text-[#111827] dark:text-[#E8EDF3]">
+                    Честный индекс и история цен
+                  </h2>
+                  <p className="text-xs leading-relaxed text-[#5B6472] dark:text-[#94A3B8]">
+                    Сортируем предложения по цене, сроку доставки и рейтингу без рекламы, сохраняя динамику цен по запускам.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <ShieldCheck className="w-5 h-5 text-[#005BFF] dark:text-[#60A5FA]" />
+                  <h2 className="text-sm font-bold text-[#111827] dark:text-[#E8EDF3]">
+                    Проверка на накрутку отзывов
+                  </h2>
+                  <p className="text-xs leading-relaxed text-[#5B6472] dark:text-[#94A3B8]">
+                    Подтягиваем независимые площадки отзывов и оцениваем вероятность заказных комментариев.
+                  </p>
+                </div>
+              </section>
+            )}
 
             {apiError && (
               <div
@@ -531,192 +699,249 @@ export default function App() {
               </div>
             )}
 
-            <SourcesDiagnosticsPanel
-              statuses={adapterStatuses}
-              offersCount={offers.length}
-              distinctMarketplacesCount={distinctMarketplacesCount}
-            />
+            {/* Results workspace */}
+            {hasResultsContext && (
+              <>
+                {/* When no offers returned yet (e.g. error or blocked), show diagnostics prominently */}
+                {offers.length === 0 && !loadingCompare && adapterStatuses.length > 0 && (
+                  <SourcesDiagnosticsPanel
+                    statuses={adapterStatuses}
+                    offersCount={offers.length}
+                    distinctMarketplacesCount={distinctMarketplacesCount}
+                  />
+                )}
 
-            {/* Final Verdict Banner */}
-            {verdict && (
-              <section className="rounded-2xl border border-[#93C5FD] dark:border-[#1E3A8A] bg-gradient-to-r from-[#EFF6FF] via-white to-[#ECFDF5] dark:from-[#0E2244] dark:via-[#121821] dark:to-[#0C291C] p-5 shadow-xs space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold text-[#005BFF] dark:text-[#60A5FA]">
-                    Итоговый вердикт Verdikt
-                  </span>
-                  {activeQueryLabel && (
-                    <span className="text-xs font-mono-num text-[#5B6472] dark:text-[#8A96A8]">
-                      {activeQueryLabel.slice(0, 64)}
-                      {currentRunId ? ` · запуск #${currentRunId}` : ''}
-                    </span>
-                  )}
-                </div>
-
-                <h2 className="text-lg font-extrabold text-[#111827] dark:text-[#E8EDF3] leading-snug">
-                  {verdict.headline}
-                </h2>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                  {verdict.best_overall && (
-                    <div className="p-3 rounded-xl bg-white/80 dark:bg-[#0E141C]/80 border border-[#E3E7EE] dark:border-[#222C3A]">
-                      <div className="font-bold text-[#0F766E] dark:text-[#2DD4BF] mb-1">Оптимальный выбор</div>
-                      <p className="text-[#374151] dark:text-[#CBD5E1] leading-relaxed">{verdict.best_overall}</p>
-                    </div>
-                  )}
-                  {verdict.cheapest_note && (
-                    <div className="p-3 rounded-xl bg-white/80 dark:bg-[#0E141C]/80 border border-[#E3E7EE] dark:border-[#222C3A]">
-                      <div className="font-bold text-[#005BFF] dark:text-[#60A5FA] mb-1">Где дешевле</div>
-                      <p className="text-[#374151] dark:text-[#CBD5E1] leading-relaxed">{verdict.cheapest_note}</p>
-                    </div>
-                  )}
-                  {verdict.fake_reviews_alert && (
-                    <div className="p-3 rounded-xl bg-white/80 dark:bg-[#0E141C]/80 border border-[#FDE68A] dark:border-[#78350F]">
-                      <div className="inline-flex items-center gap-1 font-bold text-[#B45309] dark:text-[#FBBF24] mb-1">
-                        <ShieldAlert className="w-3.5 h-3.5" />
-                        <span>Проверка отзывов</span>
+                {/* Query context + Unified Summary Metrics Strip */}
+                {(offers.length > 0 || loadingCompare) && (
+                  <section aria-label="Сводка по результатам" className="space-y-3">
+                    {activeQueryLabel && (
+                      <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
+                        <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 min-w-0">
+                          <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#111827] dark:text-[#E8EDF3] truncate max-w-full">
+                            {activeQueryLabel}
+                          </h1>
+                          <span className="text-xs text-[#64748B] dark:text-[#8A96A8] font-mono-num whitespace-nowrap">
+                            {offers.length} предл. · {distinctMarketplacesCount} площ.
+                            {currentRunId ? ` · #${currentRunId}` : ''}
+                          </span>
+                        </div>
+                        {filteredOutCount > 0 && (
+                          <span className="text-xs text-[#64748B] dark:text-[#8A96A8] font-mono-num">
+                            Отсеяно по релевантности: {filteredOutCount}
+                          </span>
+                        )}
                       </div>
-                      <p className="text-[#374151] dark:text-[#CBD5E1] leading-relaxed">{verdict.fake_reviews_alert}</p>
-                    </div>
-                  )}
-                </div>
+                    )}
 
-                {verdict.key_takeaways.length > 0 && (
-                  <div className="flex flex-wrap gap-x-5 gap-y-1.5 pt-1 text-xs text-[#374151] dark:text-[#CBD5E1]">
-                    {verdict.key_takeaways.map((point, idx) => (
-                      <span key={idx} className="inline-flex items-center gap-1.5">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-[#16A34A] dark:text-[#4ADE80] shrink-0" />
-                        <span>{point}</span>
-                      </span>
-                    ))}
+                    {offers.length > 0 && (
+                      <div className="bg-white dark:bg-[#121821] border border-[#E5E7EB] dark:border-[#222C3A] rounded-2xl grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#E5E7EB] dark:divide-[#222C3A] overflow-hidden">
+                        <div className="p-4 sm:p-5 border-r lg:border-r-0 border-[#E5E7EB] dark:border-[#222C3A]">
+                          <div className="text-[11px] font-medium text-[#64748B] dark:text-[#8A96A8]">
+                            Минимальная цена
+                          </div>
+                          <div className="mt-1 font-mono-num text-xl sm:text-2xl font-bold text-[#111827] dark:text-[#E8EDF3]">
+                            {leaders.cheapest ? formatRub(leaders.cheapest.price) : '—'}
+                          </div>
+                          <div className="mt-0.5 text-xs text-[#5B6472] dark:text-[#94A3B8] truncate">
+                            {leaders.cheapest
+                              ? marketplaceLabel(leaders.cheapest.marketplace, leaders.cheapest.platform_name)
+                              : 'Нет цен'}
+                          </div>
+                        </div>
+
+                        <div className="p-4 sm:p-5">
+                          <div className="text-[11px] font-medium text-[#64748B] dark:text-[#8A96A8]">
+                            Быстрее всего
+                          </div>
+                          <div className="mt-1 font-mono-num text-xl sm:text-2xl font-bold text-[#111827] dark:text-[#E8EDF3]">
+                            {leaders.fastest
+                              ? leaders.fastest.delivery_text === 'Уточняется в WB'
+                                ? 'Уточняется'
+                                : `${leaders.fastest.delivery_hours} ч`
+                              : '—'}
+                          </div>
+                          <div className="mt-0.5 text-xs text-[#5B6472] dark:text-[#94A3B8] truncate">
+                            {leaders.fastest
+                              ? marketplaceLabel(leaders.fastest.marketplace, leaders.fastest.platform_name)
+                              : 'Нет данных'}
+                          </div>
+                        </div>
+
+                        <div className="p-4 sm:p-5 border-r lg:border-r-0 border-[#E5E7EB] dark:border-[#222C3A]">
+                          <div className="text-[11px] font-medium text-[#64748B] dark:text-[#8A96A8]">
+                            Лучший рейтинг
+                          </div>
+                          <div className="mt-1 font-mono-num text-xl sm:text-2xl font-bold text-[#111827] dark:text-[#E8EDF3]">
+                            {leaders.bestRated ? leaders.bestRated.rating.toFixed(1) : '—'}
+                          </div>
+                          <div className="mt-0.5 text-xs text-[#5B6472] dark:text-[#94A3B8] truncate font-mono-num">
+                            {leaders.bestRated
+                              ? `${formatNumber(leaders.bestRated.reviews_count)} отзывов`
+                              : 'Нет оценок'}
+                          </div>
+                        </div>
+
+                        <div className="p-4 sm:p-5">
+                          <div className="text-[11px] font-medium text-[#64748B] dark:text-[#8A96A8]">
+                            Лидер индекса
+                          </div>
+                          <div className="mt-1 font-mono-num text-xl sm:text-2xl font-bold text-[#005BFF] dark:text-[#60A5FA]">
+                            {leaders.topScore ? `${leaders.topScore.score.toFixed(1)}` : '—'}
+                            {leaders.topScore && (
+                              <span className="text-xs font-medium text-[#64748B] dark:text-[#8A96A8]">
+                                {' '}
+                                / 100
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-0.5 flex items-center justify-between gap-2 text-xs">
+                            <span className="truncate text-[#5B6472] dark:text-[#94A3B8]">
+                              {leaders.topScore
+                                ? marketplaceLabel(leaders.topScore.marketplace, leaders.topScore.platform_name)
+                                : '—'}
+                            </span>
+                            {leaders.topScore && (
+                              <a
+                                href={safeHref(leaders.topScore.url)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-0.5 font-semibold text-[#005BFF] dark:text-[#60A5FA] hover:underline shrink-0"
+                              >
+                                <span>Открыть</span>
+                                <ArrowUpRight className="w-3 h-3" />
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {/* Main Offers Comparison (Table & Card Grid) */}
+                <ComparisonTable
+                  allOffers={offers}
+                  offers={filteredAndSortedOffers}
+                  sortKey={sortKey}
+                  sortDir={sortDir}
+                  onSort={handleSort}
+                  onQuickSort={handleQuickSort}
+                  tableFilterMp={tableFilterMp}
+                  onTableFilterMpChange={setTableFilterMp}
+                  tableSearch={tableSearch}
+                  onTableSearchChange={setTableSearch}
+                  onlyWithPrice={onlyWithPrice}
+                  onOnlyWithPriceChange={setOnlyWithPrice}
+                  viewMode={viewMode}
+                  onViewModeChange={setViewMode}
+                  onResetFilters={handleResetFilters}
+                  selectedHistoryKey={selectedHistoryKey}
+                  onOpenHistory={(offer) => void openSkuHistory(offer, true)}
+                  filteredOutCount={filteredOutCount}
+                  loading={loadingCompare}
+                  emptyAction={() => {
+                    const sample = 'беспроводные наушники с шумоподавлением';
+                    setQuery(sample);
+                    void runSearch(sample);
+                  }}
+                />
+
+                {/* Quiet collapsible diagnostics bar below offers */}
+                {offers.length > 0 && adapterStatuses.length > 0 && (
+                  <SourcesDiagnosticsPanel
+                    statuses={adapterStatuses}
+                    offersCount={offers.length}
+                    distinctMarketplacesCount={distinctMarketplacesCount}
+                  />
+                )}
+
+                {/* Calm Final Verdict Card */}
+                {verdict && (
+                  <section
+                    aria-label="Итоговый вердикт"
+                    className="bg-white dark:bg-[#121821] border border-[#E5E7EB] dark:border-[#222C3A] rounded-2xl p-5 sm:p-6 space-y-4"
+                  >
+                    <div className="space-y-1">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-[#005BFF] dark:text-[#60A5FA]">
+                        Итоговый вердикт
+                      </div>
+                      <h2 className="text-base sm:text-lg font-extrabold text-[#111827] dark:text-[#E8EDF3] leading-snug">
+                        {verdict.headline}
+                      </h2>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-5 pt-4 border-t border-[#E5E7EB] dark:border-[#222C3A] text-xs">
+                      {verdict.best_overall && (
+                        <div className="space-y-1">
+                          <div className="font-bold text-[#15803D] dark:text-[#4ADE80]">
+                            Оптимальный выбор
+                          </div>
+                          <p className="text-[#374151] dark:text-[#CBD5E1] leading-relaxed">
+                            {verdict.best_overall}
+                          </p>
+                        </div>
+                      )}
+                      {verdict.cheapest_note && (
+                        <div className="space-y-1">
+                          <div className="font-bold text-[#005BFF] dark:text-[#60A5FA]">
+                            Где дешевле
+                          </div>
+                          <p className="text-[#374151] dark:text-[#CBD5E1] leading-relaxed">
+                            {verdict.cheapest_note}
+                          </p>
+                        </div>
+                      )}
+                      {verdict.fake_reviews_alert && (
+                        <div className="space-y-1">
+                          <div className="inline-flex items-center gap-1 font-bold text-[#B45309] dark:text-[#FBBF24]">
+                            <ShieldAlert className="w-3.5 h-3.5" />
+                            <span>Проверка отзывов</span>
+                          </div>
+                          <p className="text-[#374151] dark:text-[#CBD5E1] leading-relaxed">
+                            {verdict.fake_reviews_alert}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    {verdict.key_takeaways.length > 0 && (
+                      <div className="flex flex-wrap gap-x-5 gap-y-2 pt-3 border-t border-[#E5E7EB] dark:border-[#222C3A] text-xs text-[#374151] dark:text-[#CBD5E1]">
+                        {verdict.key_takeaways.map((point, idx) => (
+                          <span key={idx} className="inline-flex items-center gap-1.5">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-[#16A34A] dark:text-[#4ADE80] shrink-0" />
+                            <span>{point}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {/* Price History Chart */}
+                {(selectedHistoryKey || historyLoading) && (
+                  <div ref={historySectionRef}>
+                    <PriceHistoryChart
+                      history={historyData}
+                      loading={historyLoading}
+                      error={historyError}
+                      onClose={() => {
+                        setSelectedHistoryKey(null);
+                        setHistoryData(null);
+                        setHistoryError(null);
+                      }}
+                    />
                   </div>
                 )}
-              </section>
+
+                {/* Review Intelligence & Fake Review Analyzer */}
+                <ReviewIntelligence
+                  reviewInsights={reviewInsights}
+                  groundedSources={groundedSources}
+                  productContext={activeQueryLabel || query}
+                />
+              </>
             )}
-
-            {/* Colorful 4 KPI Leader Cards */}
-            <section aria-label="Ключевые лидеры" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="rounded-xl border border-[#A7F3D0] dark:border-[#14532D] bg-gradient-to-br from-[#ECFDF5] to-white dark:from-[#0C291C] dark:to-[#121821] p-4 flex flex-col justify-between gap-2 shadow-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[#047857] dark:text-[#34D399]">Минимальная цена</span>
-                  <span className="w-8 h-8 rounded-lg bg-[#10B981]/15 text-[#059669] dark:text-[#34D399] inline-flex items-center justify-center">
-                    <Tag className="w-4 h-4" />
-                  </span>
-                </div>
-                <div className="font-mono-num text-2xl font-bold text-[#111827] dark:text-[#E8EDF3]">
-                  {leaders.cheapest ? formatRub(leaders.cheapest.price) : '—'}
-                </div>
-                <div className="text-xs text-[#4B5563] dark:text-[#9AA6B8] truncate">
-                  {leaders.cheapest
-                    ? marketplaceLabel(leaders.cheapest.marketplace, leaders.cheapest.platform_name)
-                    : 'Ожидает поиска'}
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-[#FDE68A] dark:border-[#78350F] bg-gradient-to-br from-[#FFFBEB] to-white dark:from-[#2B1E0B] dark:to-[#121821] p-4 flex flex-col justify-between gap-2 shadow-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[#B45309] dark:text-[#FBBF24]">Быстрее всего</span>
-                  <span className="w-8 h-8 rounded-lg bg-[#F59E0B]/15 text-[#D97706] dark:text-[#FBBF24] inline-flex items-center justify-center">
-                    <Clock className="w-4 h-4" />
-                  </span>
-                </div>
-                <div className="font-mono-num text-2xl font-bold text-[#111827] dark:text-[#E8EDF3]">
-                  {leaders.fastest
-                    ? leaders.fastest.delivery_text === 'Уточняется в WB'
-                      ? 'Уточняется'
-                      : `${leaders.fastest.delivery_hours} ч`
-                    : '—'}
-                </div>
-                <div className="text-xs text-[#4B5563] dark:text-[#9AA6B8] truncate">
-                  {leaders.fastest
-                    ? marketplaceLabel(leaders.fastest.marketplace, leaders.fastest.platform_name)
-                    : 'Ожидает поиска'}
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-[#E9D5FF] dark:border-[#581C87] bg-gradient-to-br from-[#FAF5FF] to-white dark:from-[#251335] dark:to-[#121821] p-4 flex flex-col justify-between gap-2 shadow-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[#7E22CE] dark:text-[#C084FC]">Лучший рейтинг</span>
-                  <span className="w-8 h-8 rounded-lg bg-[#A855F7]/15 text-[#7E22CE] dark:text-[#C084FC] inline-flex items-center justify-center">
-                    <Star className="w-4 h-4" />
-                  </span>
-                </div>
-                <div className="font-mono-num text-2xl font-bold text-[#111827] dark:text-[#E8EDF3]">
-                  {leaders.bestRated ? leaders.bestRated.rating.toFixed(1) : '—'}
-                </div>
-                <div className="text-xs text-[#4B5563] dark:text-[#9AA6B8] truncate font-mono-num">
-                  {leaders.bestRated
-                    ? `Bayes ${leaders.bestRated.bayesian_rating.toFixed(2)} · ${formatNumber(leaders.bestRated.reviews_count)} отз.`
-                    : 'Ожидает поиска'}
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-[#93C5FD] dark:border-[#1E3A8A] bg-gradient-to-br from-[#EFF6FF] to-[#F0FDFA] dark:from-[#0E2244] dark:to-[#0C2626] p-4 flex flex-col justify-between gap-2 shadow-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[#005BFF] dark:text-[#60A5FA]">Лидер индекса</span>
-                  <span className="w-8 h-8 rounded-lg bg-[#005BFF]/15 text-[#005BFF] dark:text-[#60A5FA] inline-flex items-center justify-center">
-                    <Award className="w-4 h-4" />
-                  </span>
-                </div>
-                <div className="font-mono-num text-2xl font-bold text-[#005BFF] dark:text-[#60A5FA]">
-                  {leaders.topScore ? `${leaders.topScore.score.toFixed(1)} / 100` : '—'}
-                </div>
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="truncate text-[#374151] dark:text-[#CBD5E1]">
-                    {leaders.topScore ? leaders.topScore.title : 'Ожидает поиска'}
-                  </span>
-                  {leaders.topScore && (
-                    <a
-                      href={safeHref(leaders.topScore.url)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-semibold text-[#005BFF] dark:text-[#60A5FA] hover:underline shrink-0"
-                    >
-                      Открыть
-                    </a>
-                  )}
-                </div>
-              </div>
-            </section>
-
-            <ComparisonTable
-              offers={filteredAndSortedOffers}
-              sortKey={sortKey}
-              sortDir={sortDir}
-              onSort={handleSort}
-              tableFilterMp={tableFilterMp}
-              onTableFilterMpChange={setTableFilterMp}
-              tableSearch={tableSearch}
-              onTableSearchChange={setTableSearch}
-              selectedHistoryKey={selectedHistoryKey}
-              onOpenHistory={(offer) => void openSkuHistory(offer)}
-              filteredOutCount={filteredOutCount}
-              loading={loadingCompare}
-              emptyAction={() => {
-                const sample = 'беспроводные наушники с шумоподавлением';
-                setQuery(sample);
-                void runSearch(sample);
-              }}
-            />
-
-            {(selectedHistoryKey || historyLoading) && (
-              <PriceHistoryChart
-                history={historyData}
-                loading={historyLoading}
-                error={historyError}
-                onClose={() => {
-                  setSelectedHistoryKey(null);
-                  setHistoryData(null);
-                  setHistoryError(null);
-                }}
-              />
-            )}
-
-            <ReviewIntelligence
-              reviewInsights={reviewInsights}
-              groundedSources={groundedSources}
-              productContext={activeQueryLabel || query}
-            />
-          </>
+          </div>
         )}
 
         {activeTab === 'history' && (
@@ -728,14 +953,20 @@ export default function App() {
             onOpenRun={(id) => void openRunById(id, true)}
           />
         )}
-
       </main>
 
-      <footer className="border-t border-[#E3E7EE] dark:border-[#222C3A] bg-white dark:bg-[#0E141C] mt-8">
-        <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#5B6472] dark:text-[#8A96A8]">
-          <span>Verdikt · Где лучше и дешевле — товары, услуги, недвижимость, работа, отзывы</span>
-          <span className="font-mono-num">Проверка отзывов · Сравнение предложений</span>
-          <a href="/admin" aria-label="Вход администратора" title="Вход администратора" className="inline-flex items-center justify-center w-7 h-7 rounded-md text-[#94A3B8] hover:text-[#475569] dark:hover:text-[#CBD5E1] opacity-40 hover:opacity-100 transition-opacity"><LockKeyhole className="w-3.5 h-3.5" /><span className="sr-only">Администрирование</span></a>
+      <footer className="border-t border-[#E5E7EB] dark:border-[#222C3A] bg-white dark:bg-[#0E141C] mt-10">
+        <div className="max-w-[1320px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#64748B] dark:text-[#8A96A8]">
+          <span>Verdikt · Поиск и сравнение предложений по площадкам</span>
+          <a
+            href="/admin"
+            aria-label="Вход администратора"
+            title="Вход администратора"
+            className="inline-flex items-center justify-center w-7 h-7 rounded-md text-[#94A3B8] hover:text-[#374151] dark:hover:text-[#CBD5E1] opacity-50 hover:opacity-100 transition-opacity"
+          >
+            <LockKeyhole className="w-3.5 h-3.5" />
+            <span className="sr-only">Администрирование</span>
+          </a>
         </div>
       </footer>
     </div>

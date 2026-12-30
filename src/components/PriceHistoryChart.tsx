@@ -78,7 +78,7 @@ export function PriceHistoryChart({ history, loading, error, onClose }: PriceHis
   return (
     <section
       aria-label="График истории цен"
-      className="bg-white dark:bg-[#121821] border border-[#E3E7EE] dark:border-[#222C3A] rounded-xl p-5 shadow-xs"
+      className="bg-white dark:bg-[#121821] border border-[#E5E7EB] dark:border-[#222C3A] rounded-2xl p-5 sm:p-6"
     >
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-[#E3E7EE] dark:border-[#222C3A]">
         <div className="flex items-center gap-3 min-w-0">

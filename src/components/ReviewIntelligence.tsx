@@ -52,24 +52,24 @@ export function ReviewIntelligence({
   return (
     <div className="space-y-6">
       {/* Real review sites & anti-fake breakdown */}
-      <section className="bg-white dark:bg-[#121821] border border-[#E3E7EE] dark:border-[#222C3A] rounded-2xl p-5 shadow-xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-[#E3E7EE] dark:border-[#222C3A]">
+      <section className="bg-white dark:bg-[#121821] border border-[#E5E7EB] dark:border-[#222C3A] rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-[#E5E7EB] dark:border-[#222C3A]">
           <div>
             <h2 className="text-base font-bold text-[#111827] dark:text-[#E8EDF3]">
               Реальные отзывы и проверка на накрутку
             </h2>
-            <p className="mt-0.5 text-xs text-[#5B6472] dark:text-[#8A96A8]">
+            <p className="mt-0.5 text-xs text-[#64748B] dark:text-[#8A96A8]">
               Независимые площадки (Отзовик, Irecommend, Яндекс Карты, 2ГИС) и сигналы достоверности оценок.
             </p>
           </div>
-          <span className="text-xs font-mono-num text-[#5B6472] dark:text-[#8A96A8]">
+          <span className="text-xs font-mono-num text-[#64748B] dark:text-[#8A96A8]">
             {reviewInsights.length} источников отзывов
           </span>
         </div>
 
         {reviewInsights.length === 0 ? (
-          <div className="py-8 text-center text-xs text-[#5B6472] dark:text-[#8A96A8]">
-            Выполните текстовый поиск по названию товара или услуги — сюда подтянутся прямые ссылки на Отзовик, Irecommend, карты и анализ накрутки.
+          <div className="py-8 text-center text-xs text-[#64748B] dark:text-[#8A96A8]">
+            При текстовом поиске по названию товара или услуги сюда подтянутся прямые ссылки на независимые площадки отзывов и анализ накрутки.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -80,12 +80,6 @@ export function ReviewIntelligence({
                   : insight.authenticity_level === 'medium'
                     ? ShieldQuestion
                     : ShieldAlert;
-              const tone =
-                insight.authenticity_level === 'high'
-                  ? 'border-[#A7F3D0] dark:border-[#14532D] bg-[#ECFDF5]/60 dark:bg-[#0D291C]/50'
-                  : insight.authenticity_level === 'medium'
-                    ? 'border-[#FDE68A] dark:border-[#78350F] bg-[#FFFBEB]/60 dark:bg-[#2B200D]/50'
-                    : 'border-[#FECACA] dark:border-[#7F1D1D] bg-[#FEF2F2]/60 dark:bg-[#2A1416]/50';
               const scoreText =
                 insight.authenticity_level === 'high'
                   ? 'text-[#15803D] dark:text-[#4ADE80]'
@@ -94,14 +88,17 @@ export function ReviewIntelligence({
                     : 'text-[#B91C1C] dark:text-[#F87171]';
 
               return (
-                <article key={`${insight.url}-${idx}`} className={`rounded-xl border p-4 space-y-3 ${tone}`}>
+                <article
+                  key={`${insight.url}-${idx}`}
+                  className="rounded-xl border border-[#E5E7EB] dark:border-[#222C3A] bg-[#FAFBFC] dark:bg-[#0E141C] p-4 space-y-3"
+                >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-bold text-[#111827] dark:text-[#E8EDF3]">
                           {insight.source_name}
                         </span>
-                        <span className="text-[11px] font-mono-num text-[#5B6472] dark:text-[#8A96A8]">
+                        <span className="text-[11px] font-mono-num text-[#64748B] dark:text-[#8A96A8]">
                           {insight.domain}
                         </span>
                       </div>
@@ -162,7 +159,7 @@ export function ReviewIntelligence({
         )}
 
         {groundedSources.length > 0 && (
-          <div className="pt-4 border-t border-[#E3E7EE] dark:border-[#222C3A] space-y-2">
+          <div className="pt-4 border-t border-[#E5E7EB] dark:border-[#222C3A] space-y-2">
             <div className="text-xs font-semibold text-[#374151] dark:text-[#CBD5E1]">
               Проверенные веб-источники ({groundedSources.length})
             </div>
@@ -184,12 +181,12 @@ export function ReviewIntelligence({
       </section>
 
       {/* Interactive Fake Review Text Analyzer */}
-      <section className="bg-gradient-to-br from-[#7C3AED]/[0.05] via-white to-[#16A34A]/[0.05] dark:from-[#7C3AED]/[0.12] dark:via-[#121821] dark:to-[#16A34A]/[0.10] border border-[#DCE2EC] dark:border-[#222C3A] rounded-2xl p-5 shadow-xs space-y-4">
+      <section className="bg-white dark:bg-[#121821] border border-[#E5E7EB] dark:border-[#222C3A] rounded-2xl p-5 sm:p-6 space-y-4">
         <div>
           <h3 className="text-base font-bold text-[#111827] dark:text-[#E8EDF3]">
             Детектор фейковых отзывов
           </h3>
-          <p className="mt-0.5 text-xs text-[#5B6472] dark:text-[#8A96A8]">
+          <p className="mt-0.5 text-xs text-[#64748B] dark:text-[#8A96A8]">
             Вставьте любой подозрительный отзыв с маркетплейса, отзовика или карт — алгоритм оценит вероятность накрутки и укажет конкретные маркеры.
           </p>
         </div>
@@ -200,16 +197,16 @@ export function ReviewIntelligence({
             onChange={(e) => setReviewText(e.target.value)}
             rows={3}
             placeholder="Вставьте текст отзыва для проверки на шаблонность, рекламную воду и признаки заказной публикации..."
-            className="w-full p-3 text-sm bg-white dark:bg-[#0E141C] border border-[#CBD5E1] dark:border-[#2B3748] rounded-xl text-[#111827] dark:text-[#E8EDF3] placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#7C3AED]/30 resize-y"
+            className="w-full p-3 text-sm bg-[#F6F7F9] dark:bg-[#0E141C] border border-[#D1D5DB] dark:border-[#2B3748] rounded-xl text-[#111827] dark:text-[#E8EDF3] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#005BFF] dark:focus:border-[#3B82F6] focus:ring-4 focus:ring-[#005BFF]/10 resize-y"
           />
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-[11px] text-[#5B6472] dark:text-[#8A96A8]">
+            <span className="text-[11px] text-[#64748B] dark:text-[#8A96A8]">
               Контекст: {productContext || 'не указан'}
             </span>
             <button
               type="submit"
               disabled={checking}
-              className="px-4 py-2 text-xs font-bold text-white bg-gradient-to-r from-[#7C3AED] to-[#0F766E] hover:opacity-95 disabled:opacity-60 rounded-lg transition-opacity whitespace-nowrap"
+              className="px-4 py-2 text-xs font-bold text-white bg-[#005BFF] hover:bg-[#004CE0] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
             >
               {checking ? 'Анализируем...' : 'Проверить отзыв'}
             </button>
